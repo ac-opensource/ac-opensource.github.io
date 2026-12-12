@@ -62,8 +62,8 @@ html[data-logs-theme="dark"] {
   scale: calc(0.35 + 0.65 * clamp(0, (var(--galaxy-formation, 1) - var(--node-form-at, 0)) * 4, 1));
 }
 
-.galaxy-hero[data-galaxy-formation="forming"] .galaxy-node__label {
-  opacity: clamp(0, (var(--galaxy-formation, 1) - var(--node-form-at, 0) - 0.07) * 6, 1);
+.galaxy-hero[data-galaxy-formation="forming"][data-galaxy-activity="running"] .galaxy-node__label {
+  opacity: clamp(0, (var(--galaxy-formation, 1) - 0.9 - var(--node-form-at, 0) * 0.04) * 16, 1);
 }
 
 .galaxy-hero[data-galaxy-formation="forming"] :is(.galaxy-playback, .galaxy-hero__index-link) {

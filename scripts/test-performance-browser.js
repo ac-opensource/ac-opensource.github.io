@@ -92,6 +92,36 @@ async function main() {
     assert.deepEqual(errors, []);
     await page.close();
 
+    const resume = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+    const requests = [];
+    resume.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    await resume.goto(`${baseUrl}/resume.html`);
+    await resume.waitForFunction(() => window.prepareUniverseRemnantArtwork().ready);
+    const artwork = await resume.evaluate(() => {
+      const { image, pixels, palette } = window.prepareUniverseRemnantArtwork();
+      return { width: image.naturalWidth, pixels: pixels.length, colors: palette.length };
+    });
+    assert(artwork.width <= 512 && artwork.pixels && artwork.colors, "Navigation needs a compact texture and a populated fallback palette.");
+    assert(!requests.includes("/assets/images/work/supernova-remnant.jpg"), "Résumé downloaded the full Work artwork.");
+    const logos = await resume.locator(".resume-logo").evaluateAll(async (images) => {
+      await Promise.all(images.map((image) => {
+        image.loading = "eager";
+        return image.decode();
+      }));
+      return images.filter(image => !image.currentSrc.endsWith(".svg")).map(image => ({
+        width: image.naturalWidth,
+        required: image.clientWidth * devicePixelRatio
+      }));
+    });
+    assert(logos.length && logos.every(logo => logo.width >= logo.required && logo.width <= 144), "Use sharp, display-sized résumé logos.");
+    await resume.goto(`${baseUrl}/work.html`);
+    const hero = await resume.locator(".work-nova__image").evaluate(async image => {
+      await image.decode();
+      return image.naturalWidth;
+    });
+    assert.equal(hero, 1254, "The Work hero retains the full-resolution image.");
+    await resume.close();
+
     for (const profile of [
       { viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 },
       { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
@@ -110,7 +140,7 @@ async function main() {
       assert(await archive.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Logs overflowed the viewport");
       await archive.close();
     }
-    console.log("Performance browser checks passed: About inactive callbacks and resume controls, Logs responsive image selection at desktop/mobile DPR 1/2/3, and no-JavaScript fallback.");
+    console.log("Performance browser checks passed: About inactive callbacks, compact navigation artwork, full-size Work hero, résumé logos, Logs responsive image selection at desktop/mobile DPR 1/2/3, and no-JavaScript fallback.");
   } finally {
     await browser?.close();
     await new Promise((resolve) => server.close(resolve));

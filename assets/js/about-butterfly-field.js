@@ -31,7 +31,8 @@
         remnantArtwork.ready = true;
       } catch (_error) { /* The procedural spatial fallback remains available. */ }
     };
-    image.src = "/assets/images/work/supernova-remnant.jpg";
+    const hero = document.querySelector(".work-nova__image");
+    image.src = hero?.currentSrc || hero?.src || "/assets/images/work/supernova-navigation.webp";
     return remnantArtwork;
   };
   window.createAboutButterflyField = canvas => {

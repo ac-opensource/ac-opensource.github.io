@@ -741,14 +741,14 @@ ${articleTagsMeta}
 <link rel="preload" href="/assets/fonts/manrope-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="preload" href="/assets/fonts/space-grotesk-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
 <link href="/assets/css/site-fonts.css?v=20260819-local1" rel="stylesheet"/>
-<link href="/assets/css/article-debrief.css?v=20261005-design1" rel="stylesheet"/>
+<link href="/assets/css/article-debrief.css?v=20261212-heroes1" rel="stylesheet"/>
 <link href="/assets/css/article-aurora.css?v=20261005-design1" rel="stylesheet"/>
 <link href="/assets/css/universe-field-map.css?v=20261005-design1" rel="stylesheet"/>
 <link href="/assets/css/universe-perspective-navigation.css?v=20261111-spatial6" rel="stylesheet" data-universe-perspective-styles/>
 <link href="/assets/css/logs-theme.css?v=20260908-toggle1" rel="stylesheet"/>
 <link href="/assets/css/logs-surface.css?v=20261005-design1" rel="stylesheet"/>
 <script src="/assets/js/logs-theme.js?v=20261004-header1"></script>
-<script src="/assets/js/about-butterfly-field.js?v=20261006-identity1" defer></script>
+<script src="/assets/js/about-butterfly-field.js?v=20261212-navigation1" defer></script>
 <script src="/assets/js/universe-solid-field.js?v=20261006-identity1" defer></script>
 <script src="/assets/js/universe-theme-transition.js?v=20261111-speed1"></script>
 <script id="tailwind-config">
@@ -899,7 +899,7 @@ ${articleTagsMeta}
   <div class="article-region__title">
     <h1 id="post-title">${escapeHtml(title)}</h1>
     <p id="post-summary">${escapeHtml(summary)}</p>
-    <div id="post-actions" class="article-region__actions">
+    <div id="post-actions" class="article-region__actions" data-search-exclude>
       <button type="button" data-aurora-pause hidden aria-pressed="false">Pause aurora</button>
       <button id="share-post-button" type="button" hidden>Share</button>
       <button id="bookmark-post-button" type="button" hidden>Bookmark</button>

@@ -132,8 +132,17 @@
     return { documentRecord: documentRecord, section: bestSection, score: score };
   }
 
-  function snippetFor(text, tokens) {
-    var source = String(text || "").replace(/\s+/g, " ").trim();
+  function snippetFor(match, tokens) {
+    var section = match.section;
+    var summary = match.documentRecord.description;
+    var source = String(section.text || "").replace(/\s+/g, " ").trim();
+    if (source.startsWith(section.title)) source = source.slice(section.title.length).trim();
+    if (section.id === "post-title" && summary) {
+      var introduction = normalize(section.title + " " + summary);
+      if (tokens.some(function (token) { return introduction.includes(token); })) source = summary;
+    }
+    if (!source) source = summary || "";
+    if (source.length <= 250) return source;
     var normalized = normalize(source);
     var positions = tokens.map(function (token) { return normalized.indexOf(token); }).filter(function (index) { return index >= 0; });
     var center = positions.length ? Math.min.apply(Math, positions) : 0;
@@ -252,7 +261,7 @@
       }
       var snippet = document.createElement("p");
       snippet.className = "evidence-result__snippet";
-      appendHighlighted(snippet, snippetFor(match.section.text || record.description, tokens), tokens);
+      appendHighlighted(snippet, snippetFor(match, tokens), tokens);
       body.append(snippet);
       var arrow = document.createElement("span");
       arrow.className = "evidence-result__arrow";

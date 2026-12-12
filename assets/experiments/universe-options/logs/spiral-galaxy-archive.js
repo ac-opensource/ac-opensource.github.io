@@ -104,6 +104,7 @@
     release: 1,
     width: 0
   };
+  const LABEL_LAYOUT_SECONDS = 1.5;
   const FORMATION_SECONDS = 5; // spinRate() in the shader assumes 5 s
 
   const normalize = (value) => String(value || "").trim().toLocaleLowerCase("en-US");
@@ -769,19 +770,19 @@
     context.restore();
   }
 
-  function orbitalAngle(particle, companion = false) {
-    if (!companion && geometry.angle) return geometry.angle(particle.radius, particle.arm, particle.angleJitter, canvasState.elapsed);
+  function orbitalAngle(particle, companion = false, elapsed = canvasState.elapsed) {
+    if (!companion && geometry.angle) return geometry.angle(particle.radius, particle.arm, particle.angleJitter, elapsed);
     const base = companion
       ? particle.arm * Math.PI + particle.radius * 7.3 - 1.08
       : particle.arm * Math.PI * 2 / geometry.arms + particle.radius * geometry.twist + geometry.phase;
     // The arms wind toward increasing angles outward, so orbit toward decreasing
     // angles to keep the arms trailing. The time scale is slow at rest.
     const frequency = particle.frequency ?? 1 / Math.pow(particle.radius * particle.radius + 0.25 * 0.25, 0.75);
-    return base + particle.angleJitter - canvasState.elapsed * 0.012 * frequency;
+    return base + particle.angleJitter - elapsed * 0.012 * frequency;
   }
 
-  function orbitalOffset(radius) {
-    return orbitalAngle({ arm: 0, radius, angleJitter: 0 })
+  function orbitalOffset(radius, elapsed) {
+    return orbitalAngle({ arm: 0, radius, angleJitter: 0 }, false, elapsed)
       - (radius * geometry.twist + geometry.phase);
   }
 
@@ -796,9 +797,10 @@
 
   // Matches spinAt() in the WebGL shader: a rigid pattern spin (arms always
   // trail) plus a faster bulge confined inside the arms, decaying as (1 - f)^3.
-  function formationSpin(radius) {
-    if (canvasState.formation >= 1) return 0;
-    return Math.PI * 2 * (3 + 3.5 * Math.exp(-(radius * radius) / 0.0049)) * Math.pow(1 - canvasState.formation, 3);
+  function formationSpin(radius, elapsed = canvasState.elapsed) {
+    const formation = canvasState.formation + (elapsed - canvasState.elapsed) / FORMATION_SECONDS;
+    if (formation >= 1) return 0;
+    return Math.PI * 2 * (3 + 3.5 * Math.exp(-(radius * radius) / 0.0049)) * Math.pow(1 - formation, 3);
   }
 
   function formationSettle(radius) {
@@ -826,10 +828,15 @@
   }
 
   function setFormation(value) {
+    const startLabels = canvasState.formationNodes && canvasState.formation < 0.9 && value >= 0.9;
     canvasState.formation = Math.min(1, Math.max(0, value));
     elements.hero.style.setProperty("--galaxy-formation", canvasState.formation.toFixed(4));
     if (canvasState.formation >= 1 && ["forming", "reforming"].includes(elements.hero.dataset.galaxyFormation)) {
       elements.hero.dataset.galaxyFormation = "formed";
+    }
+    if (startLabels || canvasState.formation === 1) {
+      canvasState.lastOrbitLayout = canvasState.elapsed;
+      scheduleLabelCollisions({ updateFocus: true });
     }
   }
 
@@ -868,7 +875,7 @@
       node.style.translate = `${x.toFixed(2)}px ${y.toFixed(2)}px`;
     });
     // Keep labels readable and the open preview anchored without measuring every frame.
-    if (canvasState.elapsed - canvasState.lastOrbitLayout >= 1.5) {
+    if ((!canvasState.formationNodes || canvasState.formation === 1) && canvasState.elapsed - canvasState.lastOrbitLayout >= LABEL_LAYOUT_SECONDS) {
       canvasState.lastOrbitLayout = canvasState.elapsed;
       scheduleLabelCollisions({ updateFocus: true });
     }
@@ -1233,13 +1240,14 @@
     observer.observe(elements.hero);
   }
 
-  function nodePosition(index, total) {
+  function nodePosition(index, total, elapsed = canvasState.elapsed) {
     const rings = Math.ceil(total / geometry.arms);
     const arm = index % geometry.arms;
     const ring = Math.floor(index / geometry.arms);
     const progress = rings <= 1 ? 0.5 : (ring + 0.32) / (rings - 0.2);
     const radius = 0.3 + progress * 0.65;
-    const point = spiralPoint(radius, arm, geometry.centerX * 100, geometry.centerY * 100, geometry.radiusX * 100, geometry.radiusY * 100, orbitalOffset(radius) + (canvasState.formationNodes ? formationSpin(radius) : 0));
+    const spin = canvasState.formationNodes ? formationSpin(radius, elapsed) : 0;
+    const point = spiralPoint(radius, arm, geometry.centerX * 100, geometry.centerY * 100, geometry.radiusX * 100, geometry.radiusY * 100, orbitalOffset(radius, elapsed) + spin);
     return {
       angle: point.angle,
       arm,
@@ -1353,8 +1361,17 @@
     return overlapX > 0 && overlapY > 0 ? overlapX * overlapY : 0;
   }
 
+  function coversMarker(rect, x, y, padding) {
+    return x > rect.left - padding && x < rect.right + padding
+      && y > rect.top - padding && y < rect.bottom + padding;
+  }
+
   function resolveLabelCollisions() {
     if (elements.field.hidden) return;
+    if (elements.hero.dataset.galaxyFormation === "forming" && canvasState.formation < 0.9 && shouldAnimateGalaxy()) {
+      elements.field.dataset.labelLayoutState = "deferred";
+      return;
+    }
     const startedAt = performance.now();
     elements.field.dataset.labelLayoutState = "running";
     const fieldRect = elements.field.getBoundingClientRect();
@@ -1365,27 +1382,40 @@
       .map((element) => element.getBoundingClientRect())
       .filter((rect) => rect.width > 0 && rect.height > 0);
     const narrow = fieldRect.width <= 480;
-    const nudges = narrow
-      ? [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70, -84, 84, -98, 98, -112, 112, -126, 126, -140, 140, -154, 154, -168, 168, -182, 182]
-      : [0, -16, 16, -30, 30, -46, 46, -62, 62];
+    const distances = narrow
+      ? [6, 12, 18, 24, 30, 36, 44, 52, 64, 76, 92, 108, 126, 144, 162, 180]
+      : [16, 30, 46, 62];
+    const offsets = [0, ...distances.flatMap((d) => [-d, d])].flatMap((nudge) => {
+      const gaps = narrow && Math.abs(nudge) <= 44 ? [-2, 0, 4, 10, 18, 30] : [0];
+      return gaps.map((gap) => ({ gap, nudge }));
+    });
     const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
-    const descriptors = [...nodeElements.values()]
+    // Check the same orbital clock at the next layout pass, without measuring on every frame.
+    const orbiting = !canvasState.merger.target && canvasState.formation >= 0.9 && shouldAnimateGalaxy();
+    const markers = [...nodeElements.values()]
       .filter((node) => !node.classList.contains("is-muted"))
-      .map((node) => {
+      .map((node, index) => {
+        const rect = node.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const next = orbiting ? nodePosition(index, posts.length, canvasState.elapsed + LABEL_LAYOUT_SECONDS) : null;
+        const nextX = next ? fieldRect.left + fieldRect.width * next.x / 100 : centerX;
+        const nextY = next ? fieldRect.top + fieldRect.height * next.y / 100 : centerY;
+        return { node, centerX, centerY, nextX, nextY };
+      });
+    const descriptors = markers.map(({ node, centerX, centerY, nextX, nextY }) => {
       const label = node.querySelector(".galaxy-node__label");
       if (!label) return null;
-      const nodeRect = node.getBoundingClientRect();
       const labelRect = label.getBoundingClientRect();
       const nodeStyle = getComputedStyle(node);
       const nodeSize = Number.parseFloat(nodeStyle.getPropertyValue("--node-size"))
         * rootFontSize;
-      const centerX = nodeRect.left + nodeRect.width / 2;
-      const centerY = nodeRect.top + nodeRect.height / 2;
       const labelWidth = labelRect.width;
       const labelHeight = labelRect.height;
       const current = node.dataset.labelSide || "right";
       const alternatives = [current, "right", "left", "above", "below"].filter((side, index, values) => values.indexOf(side) === index);
       const candidates = [];
+      let nearby = 0;
 
       alternatives.forEach((side) => {
         const vertical = side === "left" || side === "right";
@@ -1396,22 +1426,14 @@
           (vertical ? rect.top : rect.left) - 8 - labelLength - axisStart,
           (vertical ? rect.bottom : rect.right) + 8 - axisStart
         ]);
-        [...new Set([...nudges, ...clearanceNudges])].forEach((nudge) => {
-          const nudgeX = vertical ? 0 : nudge;
-          const nudgeY = vertical ? nudge : 0;
-          const horizontalGap = nodeSize * 0.52;
-          const verticalGap = nodeSize * 0.45;
-          let left = centerX + horizontalGap;
-          let top = centerY - labelHeight / 2 + nudgeY;
-          if (side === "left") left = centerX - horizontalGap - labelWidth;
-          if (side === "above") {
-            left = centerX - labelWidth / 2 + nudgeX;
-            top = centerY - verticalGap - labelHeight;
-          }
-          if (side === "below") {
-            left = centerX - labelWidth / 2 + nudgeX;
-            top = centerY + verticalGap;
-          }
+        const direction = side === "left" || side === "above" ? -1 : 1;
+        const baseX = centerX - labelWidth / 2 + (vertical ? direction * (labelWidth / 2 + nodeSize * 0.52) : 0);
+        const baseY = centerY - labelHeight / 2 + (vertical ? 0 : direction * (labelHeight / 2 + nodeSize * 0.45));
+        offsets.concat(clearanceNudges.map((nudge) => ({ nudge, gap: 0 }))).forEach(({ nudge, gap }) => {
+          const nudgeX = vertical ? direction * gap : nudge;
+          const nudgeY = vertical ? nudge : direction * gap;
+          const left = baseX + nudgeX;
+          const top = baseY + nudgeY;
           const rect = {
             bottom: top + labelHeight,
             height: labelHeight,
@@ -1420,15 +1442,27 @@
             top,
             width: labelWidth
           };
-          const inBounds = rect.left >= fieldRect.left + 3
-            && rect.right <= fieldRect.right - 3
-            && rect.top >= fieldRect.top + 3
-            && rect.bottom <= fieldRect.bottom - 3;
+          const inBounds = rect.left >= fieldRect.left + 5
+            && rect.right <= fieldRect.right - 5
+            && rect.top >= fieldRect.top + 5
+            && rect.bottom <= fieldRect.bottom - 5;
           if (!inBounds) return;
           if (protectedRects.some((protectedRect) => overlapArea(rect, protectedRect, 4) > 0)) return;
-          const sideCost = side === current ? 0 : (side === "left" || side === "right") === (current === "left" || current === "right") ? 1.2 : 2.4;
+          const nextRect = orbiting ? {
+            left: left + nextX - centerX, right: rect.right + nextX - centerX,
+            top: top + nextY - centerY, bottom: rect.bottom + nextY - centerY
+          } : rect;
+          if (markers.some((marker) => marker.node !== node && (
+            coversMarker(rect, marker.centerX, marker.centerY, 8)
+            || (orbiting && coversMarker(nextRect, marker.nextX, marker.nextY, 6))
+          ))) return;
+          const sideCost = side === current ? 0 : 5;
+          const detachment = Math.max(0, Math.abs(nudge) - labelLength / 2);
+          const cost = sideCost + Math.abs(nudge) * 0.06 + gap * 0.45 + detachment * 0.4;
+          if (cost <= 10) nearby += 1;
           candidates.push({
-            cost: sideCost + Math.abs(nudge) * 0.012,
+            cost,
+            nextRect,
             nudgeX,
             nudgeY,
             rect,
@@ -1440,29 +1474,57 @@
       candidates.sort((left, right) => left.cost - right.cost);
       return {
         candidates,
+        nearby,
         label,
         minutes: Number(node.dataset.readingMinutes),
         node
       };
     })
       .filter(Boolean)
-      .sort((left, right) => left.candidates.length - right.candidates.length || right.minutes - left.minutes);
+      .sort((left, right) => left.nearby - right.nearby || right.minutes - left.minutes);
 
-    const placements = [];
-    descriptors.forEach((descriptor) => {
-      const best = descriptor.candidates.reduce((choice, candidate) => {
-        const collisions = placements.reduce((total, placement) => total + overlapArea(candidate.rect, placement.candidate.rect, 2), 0);
-        const score = collisions * 1000 + candidate.cost;
-        return !choice || score < choice.score ? { candidate, score } : choice;
-      }, null);
-      if (best) placements.push({ ...descriptor, candidate: best.candidate });
-    });
+    const candidateOverlap = (a, b) => overlapArea(a.rect, b.rect, 2)
+      + (orbiting ? overlapArea(a.nextRect, b.nextRect, 1) : 0);
+    let placements = [];
+    let bestPeak = Infinity;
+    const order = descriptors.filter((descriptor) => descriptor.candidates.length);
+    // If a title is pushed far away, give it first choice and keep the closest complete layout.
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      let peak = 0;
+      let priorityIndex = 0;
+      const trial = [];
+      order.forEach((descriptor, index) => {
+        let best = null;
+        for (const candidate of descriptor.candidates) {
+          if (best && candidate.cost >= best.score) break;
+          let collisions = 0;
+          for (const placement of trial) {
+            collisions += candidateOverlap(candidate, placement.candidate);
+            if (best && collisions * 1000 + candidate.cost >= best.score) break;
+          }
+          const score = collisions * 1000 + candidate.cost;
+          if (!best || score < best.score) best = { candidate, score };
+          if (!collisions) break;
+        }
+        trial.push({ ...descriptor, candidate: best.candidate });
+        if (best.score > peak) {
+          peak = best.score;
+          priorityIndex = index;
+        }
+      });
+      if (peak < bestPeak) {
+        placements = trial;
+        bestPeak = peak;
+      }
+      if (bestPeak < 20 || priorityIndex === 0) break;
+      order.unshift(...order.splice(priorityIndex, 1));
+    }
 
     const collisionScore = (candidate, index, ceiling = Number.POSITIVE_INFINITY) => {
       let total = 0;
       for (let candidateIndex = 0; candidateIndex < placements.length; candidateIndex += 1) {
         if (candidateIndex === index) continue;
-        total += overlapArea(candidate.rect, placements[candidateIndex].candidate.rect, 2);
+        total += candidateOverlap(candidate, placements[candidateIndex].candidate);
         if (total >= ceiling) break;
       }
       return total;
@@ -1785,10 +1847,10 @@
     const margin = 10;
     const anchorX = nodeRect.left - fieldRect.left + nodeRect.width / 2;
     const anchorY = nodeRect.top - fieldRect.top + nodeRect.height / 2;
-    const nodeLeft = nodeRect.left - fieldRect.left;
-    const nodeRight = nodeRect.right - fieldRect.left;
-    const nodeTop = nodeRect.top - fieldRect.top;
-    const nodeBottom = nodeRect.bottom - fieldRect.top;
+    const nodeLeft = anchorX - node.offsetWidth / 2;
+    const nodeRight = anchorX + node.offsetWidth / 2;
+    const nodeTop = anchorY - node.offsetHeight / 2;
+    const nodeBottom = anchorY + node.offsetHeight / 2;
     const spaceRight = fieldRect.width - nodeRight - gap;
     const spaceLeft = nodeLeft - gap;
     const spaceBelow = fieldRect.height - nodeBottom - gap;
@@ -2078,6 +2140,7 @@
     elements.motion?.addEventListener("click", () => {
       canvasState.paused = !canvasState.paused;
       syncGalaxyActivity();
+      if (!canvasState.merger.target) scheduleLabelCollisions();
     });
     elements.replay?.addEventListener("click", () => {
       canvasState.paused = false;

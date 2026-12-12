@@ -759,6 +759,23 @@ body[data-universe-region="resume"] {
     padding-top: 8.25rem;
   }
 
+  .resume-hero__intro {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .resume-hero__summary {
+    order: 1;
+  }
+
+  .resume-hero__actions {
+    margin-top: 1.25rem;
+  }
+
+  .resume-hero__actions .resume-button {
+    padding-inline: 1rem;
+  }
+
   .resume-facts li {
     padding: 1.1rem 0.9rem 1.1rem 0;
   }
