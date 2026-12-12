@@ -58,7 +58,7 @@ async function main() {
   buildSite({ outputRoot, dbPath: databasePath });
 
   const headerSearchRoutes = new Set([
-    "index.html", "about.html", "work.html", "contact.html", "resume.html", "search.html", "blog/index.html",
+    "index.html", "about.html", "work.html", "contact.html", "resume.html", "search.html", "signals.html", "blog/index.html",
     "experiments/universe-options/work-round-05/supernova-portfolio.html"
   ]);
   for (const htmlPath of walkHtmlFiles(outputRoot)) {
@@ -78,7 +78,11 @@ async function main() {
   }
   const signalsHtml = fs.readFileSync(path.join(outputRoot, "signals.html"), "utf8");
   const notFoundHtml = fs.readFileSync(path.join(outputRoot, "404.html"), "utf8");
-  assert(signalsHtml.includes("[registry: moderated]") && !signalsHtml.includes("data-site-search-slot"));
+  const searchIndex = JSON.parse(fs.readFileSync(path.join(outputRoot, "assets/data/search-index.json"), "utf8"));
+  assert(searchIndex.documents.every((doc) => doc.sections.every((section) => (
+    !/Pause aurora|Share Bookmark RSS/.test(section.text)
+  ))), "Article controls leaked into indexed sections.");
+  assert(signalsHtml.includes("[registry: moderated]") && signalsHtml.includes("data-site-search-slot"));
   assert(notFoundHtml.includes("[signal: interrupted]") && !notFoundHtml.includes("data-site-search-slot"));
   assert(notFoundHtml.includes('action="/search.html"'), "Lost Signal lost its existing Search form.");
   assert(!fs.existsSync(path.join(outputRoot, "assets", "js", "calm-sky.js")));
@@ -175,6 +179,7 @@ async function main() {
 
     await page.locator("[data-evidence-search-input]").fill("");
     await page.locator("[data-evidence-search-form]").evaluate((form) => form.requestSubmit());
+    await page.waitForURL((url) => !url.searchParams.has("q"));
     assert.equal(new URL(page.url()).searchParams.has("q"), false, "Empty search did not clear stale URL state.");
     assert.equal(await page.locator("[data-search-navigation]").getAttribute("data-search-phase"), "idle");
 
@@ -250,6 +255,9 @@ async function main() {
 
     await assertHeaderSearch(page, "Desktop Evidence Search", ".search-topbar");
     assert.equal(await page.locator("[data-calm-sky-toggle], [data-calm-sky-status]").count(), 0);
+    await page.goto(`${baseUrl}/signals.html`, { waitUntil: "domcontentloaded" });
+    await assertHeaderSearch(page, "Desktop Signals", ".signals-topbar");
+    assert(await page.getByText("[registry: moderated]", { exact: true }).isVisible());
     await page.evaluate(() => localStorage.setItem("ac.motion-preference.v1", "calm"));
     await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
     await assertHeaderSearch(page, "Desktop Dashboard", "#site-topbar");
@@ -314,12 +322,37 @@ async function main() {
     assert(reducedSearch.overflow <= 1, `Reduced-motion Search overflows: ${JSON.stringify(reducedSearch)}`);
     assert.equal(reducedSearch.phase, "results");
     assert.equal(reducedSearch.scrollBehavior, "auto");
+    await reducedPage.setViewportSize({ width: 1280, height: 832 });
+    await reducedPage.goto(`${baseUrl}/#facet-work`);
+    const focused = reducedPage.locator('[data-phase="focused"] .facet-detail.is-active');
+    await focused.waitFor();
+    const captionClear = await focused.evaluate(async (panel) => {
+      await document.fonts.ready;
+      const caption = panel.querySelector("figcaption").getBoundingClientRect();
+      const controls = document.querySelector(".facet-flight-controls").getBoundingClientRect();
+      const satellites = [...panel.querySelectorAll(".focus-satellites > *")];
+      return caption.height > 0 && caption.bottom <= controls.top && satellites.length === 3
+        && satellites.every((element) => element.getBoundingClientRect().bottom <= caption.top);
+    });
+    assert(captionClear, "The focused Work caption must fit between the callouts and navigation.");
     await reducedContext.close();
 
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const mobilePage = await mobileContext.newPage();
     await mobilePage.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
     await assertHeaderSearch(mobilePage, "Mobile Dashboard", "#site-topbar");
+    await mobilePage.goto(`${baseUrl}/signals.html`, { waitUntil: "domcontentloaded" });
+    await assertHeaderSearch(mobilePage, "Mobile Signals", ".signals-topbar");
+    assert.equal(await mobilePage.locator("[data-site-search-link]").getAttribute("href"), "/search.html");
+    await mobilePage.goto(`${baseUrl}/search.html?q=Kotlin`, { waitUntil: "domcontentloaded" });
+    await mobilePage.waitForSelector(".evidence-result__snippet");
+    const excerpts = await mobilePage.locator(".evidence-result").evaluateAll((items) => items.map((item) => ({
+      title: item.querySelector("h3").textContent,
+      text: item.querySelector(".evidence-result__snippet").textContent
+    })));
+    assert(excerpts.every(({ title, text }) => text && !text.startsWith(title)), "Search repeats a result title in its excerpt.");
+    const kotlin = searchIndex.documents.find((doc) => doc.url.endsWith("building-with-kotlin-and-swift.html"));
+    assert.equal(excerpts.find(({ title }) => title === kotlin.title)?.text, kotlin.description);
 
     await mobilePage.goto(`${baseUrl}/blog/`, { waitUntil: "domcontentloaded" });
     await mobilePage.waitForSelector('#galaxy-field[data-ready="true"]');

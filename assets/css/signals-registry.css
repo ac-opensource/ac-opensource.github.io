@@ -68,7 +68,7 @@ body {
 
 .signals-brand,
 .signals-nav,
-.signals-topbar__inner > span,
+.signals-topbar [data-site-search-slot],
 .signals-kicker,
 .signals-action,
 .signals-controls,
@@ -100,7 +100,7 @@ body {
 }
 
 .signals-nav a,
-.signals-topbar__inner > span { color: var(--signals-muted); }
+.signals-topbar [data-site-search-slot] { color: var(--signals-muted); }
 
 .signals-nav a {
   display: inline-flex;
@@ -112,11 +112,11 @@ body {
 .signals-nav a:hover,
 .signals-nav a:focus-visible { color: var(--signals-blue); }
 
-.signals-topbar__inner > span {
-  justify-self: end;
+.signals-topbar [data-site-search-slot] {
   font-size: 0.58rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .signals-main {
@@ -788,6 +788,10 @@ body {
   .signal-record footer { grid-column: 2; }
 }
 
+@media (max-width: 920px) {
+  .signals-topbar [data-site-search-slot] > span { display: none; }
+}
+
 @media (max-width: 720px) {
   .signals-topbar__inner { grid-template-columns: 1fr auto; min-height: 3.7rem; padding-inline: 1rem; }
 
@@ -800,7 +804,6 @@ body {
     font-size: 0.66rem;
   }
 
-  .signals-topbar__inner > span { display: none; }
   .signals-main { padding-inline: 1.25rem; }
 
   .signals-main > section,

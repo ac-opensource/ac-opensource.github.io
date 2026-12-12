@@ -140,7 +140,7 @@ function verifySources() {
       "Briefing motion must wait for the Universe route arrival to settle.");
     assert(!briefing.includes("requestAnimationFrame(() => target.scrollIntoView"),
       "Briefing controller retained a delayed frame-based scroll correction.");
-    assert(work.includes('work-portfolio.css?v=20261030-showcases1'), "Work briefing styles lack a current cache key.");
+    assert(work.includes('work-portfolio.css?v=20261212-intro1'), "Work briefing styles lack a current cache key.");
     assert(work.includes('work-briefing.js?v=20260812-brief3'), "Work briefing controller lacks a current cache key.");
     return workDossiers;
   } finally {
@@ -334,7 +334,19 @@ async function verifyBrowser(workDossiers) {
 
     await page.setViewportSize({ width: 360, height: 800 });
     for (const slug of workDossiers) {
-      await page.goto(`${origin}/blog/${slug}.html`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${origin}/blog/${slug}.html`, { waitUntil: "load" });
+      const containedImage = page.locator('[data-work-hero-layout="contain"] > img');
+      if (await containedImage.count()) {
+        const fits = await containedImage.evaluate(async (image) => {
+          await image.decode();
+          const frame = image.parentElement.getBoundingClientRect();
+          const art = image.getBoundingClientRect();
+          return art.height > 0 && art.width > 0 && getComputedStyle(image).objectFit === "contain"
+            && art.left >= frame.left - 1 && art.top >= frame.top - 1
+            && art.right <= frame.right + 1 && art.bottom <= frame.bottom + 1;
+        });
+        assert(fits, `${slug} crops the case study artwork on a small phone.`);
+      }
       const dossierLayout = await page.evaluate(() => {
         const hero = document.querySelector(".work-post-hero");
         const heroBounds = hero?.getBoundingClientRect();
@@ -384,6 +396,14 @@ async function verifyBrowser(workDossiers) {
     }
 
     await page.goto(`${origin}/resume.html`, { waitUntil: "domcontentloaded" });
+    const actionsVisible = await page.locator(".resume-hero__actions a").evaluateAll(async (links) => {
+      await document.fonts.ready;
+      return links.length === 2 && links.every((link) => {
+        const rect = link.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight;
+      });
+    });
+    assert(actionsVisible, "Résumé PDF and email actions must both fit on the first mobile screen.");
     const resumeMapClearance = await page.evaluate(() => {
       const map = document.querySelector("[data-universe-route-map]").getBoundingClientRect();
       const registry = document.querySelector("[data-resume-signature-visual]");

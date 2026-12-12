@@ -315,7 +315,22 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
     for (let index = 0; index < await visibleNodes.count(); index += 1) {
       const node = visibleNodes.nth(index);
       const slug = await node.getAttribute("data-slug");
-      await node.click();
+      if (motion === "normal motion") {
+        const point = await node.evaluate((star) => {
+          const bounds = star.getBoundingClientRect();
+          if (bounds.top < document.querySelector("#site-topbar").getBoundingClientRect().bottom || bounds.bottom > innerHeight) {
+            star.scrollIntoView({ block: "center", behavior: "instant" });
+          }
+          const rect = star.getBoundingClientRect();
+          const x = rect.left + rect.width / 2;
+          const y = rect.top + rect.height / 2;
+          return { x, y, target: document.elementFromPoint(x, y)?.closest(".galaxy-node")?.dataset.slug };
+        });
+        assert(point.target === slug, `Logs star ${slug} is obstructed at ${width}px: ${JSON.stringify(point)}.`);
+        await page.touchscreen.tap(point.x, point.y);
+      } else {
+        await node.click();
+      }
       await page.waitForFunction((selectedSlug) => {
         const focus = document.querySelector("#galaxy-focus");
         return new URL(location.href).searchParams.get("target") === selectedSlug
@@ -445,22 +460,37 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
 
   for (const width of [320, 390]) {
     const height = width === 320 ? 720 : 843;
-    const context = await browser.newContext({ viewport: { width, height } });
+    const context = await browser.newContext({ hasTouch: true, viewport: { width, height } });
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin === baseUrl) route.continue();
       else route.abort();
     });
     const page = await context.newPage();
+    const motionReady = Promise.withResolvers();
+    if (width === 390) {
+      await page.route(`${baseUrl}/blog/posts.json`, async (route) => {
+        await motionReady.promise;
+        await route.continue();
+      });
+    }
     await page.goto(`${baseUrl}/blog/`, { waitUntil: "domcontentloaded" });
+    motionReady.resolve();
     await page.evaluate(() => document.fonts?.ready);
-    await page.waitForFunction(() => document.querySelector("#galaxy-field")?.dataset.labelLayoutState === "settled");
+    await page.waitForFunction(() => ["deferred", "settled"].includes(document.querySelector("#galaxy-field")?.dataset.labelLayoutState));
 
-    const measure = () => page.evaluate(() => {
+    const measure = (target) => target.evaluate(() => {
       const field = document.querySelector("#galaxy-field");
       const fieldRect = field.getBoundingClientRect();
       const labels = [...document.querySelectorAll(".galaxy-node:not(.is-muted) .galaxy-node__label")];
       const rects = labels.map((label) => label.getBoundingClientRect());
+      const coveredStars = labels.filter((label, index) => {
+        const star = label.parentElement.getBoundingClientRect();
+        const x = star.left + star.width / 2;
+        const y = star.top + star.height / 2;
+        return rects.some((rect, other) => other !== index
+          && x > rect.left && x < rect.right && y > rect.top && y < rect.bottom);
+      }).map((label) => label.textContent);
       let actualOverlaps = 0;
       for (let index = 0; index < rects.length; index += 1) {
         for (let candidate = index + 1; candidate < rects.length; candidate += 1) {
@@ -478,6 +508,7 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
       return {
         actualClipped,
         actualOverlaps,
+        coveredStars,
         clipped: Number(field.dataset.labelClippedCount),
         layoutMs: Number(field.dataset.labelLayoutMs),
         labels: labels.length,
@@ -496,6 +527,7 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
           && state.overlaps === 0
           && state.actualClipped === 0
           && state.actualOverlaps === 0
+          && state.coveredStars.length === 0
           && state.placements === state.labels
           && state.minLabelPx >= 10
           && state.layoutMs < 50,
@@ -503,10 +535,32 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
       );
     };
 
-    const initial = await measure();
+    const startup = await page.locator("#galaxy-field").evaluate(({ dataset }) => ({
+      runs: Number(dataset.labelLayoutRuns || 0),
+      layoutMs: Number(dataset.labelLayoutMs || 0)
+    }));
+    assert(startup.runs <= 2 && startup.layoutMs < 50, `Logs startup label budget exceeded at ${width}px: ${JSON.stringify(startup)}.`);
+    await page.locator("#galaxy-field").evaluate((field) => field.scrollIntoView({ block: "center", behavior: "instant" }));
+    if (width === 390) {
+      await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.galaxyFormation === "forming");
+      await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+      await page.waitForFunction(() => document.querySelector("#galaxy-field").dataset.labelLayoutState === "deferred");
+      const hidden = await page.locator("#galaxy-field").evaluate((field) => ({
+        runs: Number(field.dataset.labelLayoutRuns || 0),
+        labelsHidden: [...field.querySelectorAll(".galaxy-node__label")].every((label) => getComputedStyle(label).opacity === "0")
+      }));
+      assert(hidden.labelsHidden && hidden.runs === startup.runs, `Hidden Logs labels were laid out during formation: ${JSON.stringify(hidden)}.`);
+      await page.waitForFunction(() => window.UniverseGalaxy.snapshot().formation >= 0.82);
+      await page.locator("#galaxy-motion").press("Enter");
+      await page.waitForFunction(() => document.querySelector("#galaxy-field").dataset.labelLayoutState === "settled");
+      assertPlacement(await measure(page), "Paused formation");
+      await page.locator("#galaxy-motion").press("Enter");
+    }
+    await page.waitForFunction(() => ["formed", "skipped"].includes(document.querySelector(".galaxy-hero").dataset.galaxyFormation)
+      && document.querySelector("#galaxy-field").dataset.labelLayoutState === "settled");
+    const initial = await measure(page);
     assertPlacement(initial, "Default Logs");
-    assert(initial.runs <= 2, `Logs repeated its startup label pass at ${width}px: ${JSON.stringify(initial)}.`);
-    let maxLayoutMs = initial.layoutMs;
+    let maxLayoutMs = Math.max(startup.layoutMs, initial.layoutMs);
 
     const normalFrameAttempts = await verifyFocusCards(page, width, height, "normal motion");
     const browseHandoff = await verifyBrowseHandoff(page, width);
@@ -514,7 +568,7 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
     const categories = await page.locator("button[data-category]").evaluateAll((buttons) =>
       buttons.map((button) => button.dataset.category)
     );
-    let previousRuns = initial.runs;
+    let previousRuns = Number(await page.locator("#galaxy-field").getAttribute("data-label-layout-runs"));
     for (const category of categories.filter((value) => value !== "all")) {
       await page.locator(`button[data-category="${category}"]`).click();
       await page.waitForFunction(({ category, previousRuns }) => {
@@ -524,7 +578,7 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
           && field?.dataset.labelLayoutState === "settled"
           && Number(field.dataset.labelLayoutRuns) > previousRuns;
       }, { category, previousRuns });
-      const filtered = await measure();
+      const filtered = await measure(page);
       assertPlacement(filtered, `${category} Logs`);
       maxLayoutMs = Math.max(maxLayoutMs, filtered.layoutMs);
       assert(filtered.runs === previousRuns + 1,
@@ -532,7 +586,7 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
       previousRuns = filtered.runs;
     }
     await verifySearchScroll(page, "smooth", width);
-    evidence.push({ browseHandoff, initialRuns: initial.runs, maxLayoutMs, normalFrameAttempts, width });
+    evidence.push({ browseHandoff, initialRuns: startup.runs, maxLayoutMs, normalFrameAttempts, width });
     await context.close();
 
     const reducedContext = await browser.newContext({
@@ -546,7 +600,9 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
     });
     const reducedPage = await reducedContext.newPage();
     await reducedPage.goto(`${baseUrl}/blog/`, { waitUntil: "domcontentloaded" });
+    await reducedPage.evaluate(() => document.fonts?.ready);
     await reducedPage.waitForFunction(() => document.querySelector("#galaxy-field")?.dataset.labelLayoutState === "settled");
+    assertPlacement(await measure(reducedPage), "Reduced motion Logs");
     evidence[evidence.length - 1].reducedFrameAttempts = await verifyFocusCards(
       reducedPage,
       width,

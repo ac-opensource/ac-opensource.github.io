@@ -332,13 +332,13 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .dashboard-preview::before { content:""; position:absolute; top:50%; left:-17px; width:16px; height:1px; background:var(--blue); }
 .dashboard-preview[data-side="left"]::before { right:-17px; left:auto; }
 .dashboard-preview.is-active { opacity: 1; transform: none; }
-.dashboard-preview__status { display:flex; justify-content:space-between; gap:15px; margin:0 0 12px; color:var(--blue); font:600 7px/1 var(--headline); letter-spacing:.09em; }
+.dashboard-preview__status { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px 12px; margin:0 0 12px; color:var(--blue); font:600 10px/1.3 var(--headline); letter-spacing:.06em; }
 .dashboard-preview__status span:last-child { color:var(--quiet); }
 .dashboard-preview article { display:none; }
 .dashboard-preview article.is-active { display:block; animation:preview-in 300ms ease both; }
-.dashboard-preview article small { color:var(--blue); font:600 7px/1 var(--headline); letter-spacing:.08em; }
+.dashboard-preview article small { color:var(--blue); font:600 10px/1.3 var(--headline); letter-spacing:.06em; }
 .dashboard-preview article h2 { margin:7px 0 0; font:600 clamp(17px,1.45vw,22px)/1 var(--headline); letter-spacing:-.045em; }
-.dashboard-preview article p { max-width:480px; margin:8px 0 0; color:var(--muted); font-size:9px; line-height:1.5; }
+.dashboard-preview article p { max-width:480px; margin:8px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
 
 .field-map { position:absolute; z-index:55; left:clamp(22px,3.4vw,56px); bottom:18px; width:min(430px,38vw); height:166px; border:0; background:transparent; transition:opacity 320ms ease; }
 [data-phase="focusing"] .field-map, [data-phase="focused"] .field-map { background:transparent; }
@@ -356,7 +356,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .field-map .map-home::before { border-style:dashed; }
 .scene-readout { position:absolute; z-index:14; right:28px; bottom:20px; display:flex; gap:18px; margin:0; color:var(--quiet); font:500 7px/1 var(--headline); letter-spacing:.09em; transition:opacity 320ms ease; }
 
-[data-phase="focusing"] .scene-identity, [data-phase="focused"] .scene-identity { opacity:.11; transform:translateX(-18px); }
+[data-phase="focusing"] .scene-identity, [data-phase="focused"] .scene-identity { opacity:0; transform:translateX(-18px); }
 [data-phase="focusing"] .scene-controls, [data-phase="focused"] .scene-controls, [data-phase="focusing"] .scene-readout, [data-phase="focused"] .scene-readout, [data-phase="focusing"] .dashboard-preview, [data-phase="focused"] .dashboard-preview { opacity:0; pointer-events:none; }
 [data-phase="focusing"] .camera-window, [data-phase="focused"] .camera-window { opacity:.48; transform:translate(var(--focus-shift-x),var(--focus-shift-y)) scale(1.1); }
 [data-phase="focusing"] .orbit-node:not(.is-selected), [data-phase="focused"] .orbit-node:not(.is-selected) { opacity:.38; }
@@ -390,7 +390,8 @@ a { color: inherit; text-underline-offset: 0.22em; }
 [data-phase="focused"] .focus-satellites > * { animation:satellite-arrive 520ms cubic-bezier(.17,.84,.2,1) 240ms both,satellite-orbit 66s linear 0s infinite; }
 [data-phase="focused"] .focus-satellites > *:nth-child(2){animation:satellite-arrive 520ms cubic-bezier(.17,.84,.2,1) 340ms both,satellite-orbit 66s linear -22s infinite}
 [data-phase="focused"] .focus-satellites > *:nth-child(3){animation:satellite-arrive 520ms cubic-bezier(.17,.84,.2,1) 440ms both,satellite-orbit 66s linear -44s infinite}
-.focus-satellites > *:hover, .focus-satellites > *:focus-visible { z-index:3; animation-play-state:running,paused; background:rgba(250,249,244,.92); }
+.focus-satellites > *:hover, .focus-satellites > *:focus-visible { z-index:3; background:rgba(250,249,244,.92); }
+[data-phase="focused"] .focus-satellites:has(> :is(:hover,:focus-visible)) > * { animation-play-state:running,paused; }
 .focus-satellites > *::after { display:none; }
 .focus-satellites small, .focus-satellites strong, .focus-satellites em { display:block; }
 .focus-satellites small { color:#123f7d; font:650 8px/1.25 var(--headline); letter-spacing:.06em; }
@@ -496,14 +497,14 @@ a { color: inherit; text-underline-offset: 0.22em; }
 @keyframes project-app-logo-counter { to { transform:rotate(360deg); } }
 @keyframes satellite-arrive { to { opacity:1; } }
 @keyframes satellite-orbit {
-  0%,100% { transform:translate(-50%,-50%) translate3d(calc(-1 * var(--sat-rx)),calc(-1 * var(--sat-hy)),0); }
-  12.5% { transform:translate(-50%,-50%) translate3d(calc(-1 * var(--sat-hx)),calc(-1 * var(--sat-ry)),0); }
-  25% { transform:translate(-50%,-50%) translate3d(0,calc(-1 * var(--sat-ry)),0); }
-  37.5% { transform:translate(-50%,-50%) translate3d(var(--sat-hx),calc(-1 * var(--sat-ry)),0); }
-  50% { transform:translate(-50%,-50%) translate3d(var(--sat-rx),calc(-1 * var(--sat-hy)),0); }
-  62.5% { transform:translate(-50%,-50%) translate3d(var(--sat-rx),var(--sat-hy),0); }
-  75% { transform:translate(-50%,-50%) translate3d(0,var(--sat-ry),0); }
-  87.5% { transform:translate(-50%,-50%) translate3d(calc(-1 * var(--sat-rx)),var(--sat-hy),0); }
+  0%,100% { transform:translate(-50%,-50%) translate3d(calc(-.8 * var(--sat-rx)),calc(-.8 * var(--sat-ry)),0); }
+  12.5% { transform:translate(-50%,-50%) translate3d(0,calc(-1 * var(--sat-ry)),0); }
+  25% { transform:translate(-50%,-50%) translate3d(calc(.8 * var(--sat-rx)),calc(-.8 * var(--sat-ry)),0); }
+  37.5% { transform:translate(-50%,-50%) translate3d(var(--sat-rx),0,0); }
+  50% { transform:translate(-50%,-50%) translate3d(calc(.8 * var(--sat-rx)),calc(.8 * var(--sat-ry)),0); }
+  62.5% { transform:translate(-50%,-50%) translate3d(0,var(--sat-ry),0); }
+  75% { transform:translate(-50%,-50%) translate3d(calc(-.8 * var(--sat-rx)),calc(.8 * var(--sat-ry)),0); }
+  87.5% { transform:translate(-50%,-50%) translate3d(calc(-1 * var(--sat-rx)),0,0); }
 }
 @keyframes preview-in { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
 
@@ -1848,6 +1849,8 @@ a { color: inherit; text-underline-offset: 0.22em; }
   opacity:.56;
   transform:translate3d(var(--focus-shift-x),var(--focus-shift-y),0) scale(var(--focus-scale));
 }
+[data-phase="focused"] .camera-window { opacity:.18; }
+[data-phase="focused"] .overview-layer .node-label { opacity:0; }
 
 [data-phase="focusing"] .orbit-node:not(.is-selected),
 [data-phase="focused"] .orbit-node:not(.is-selected) {
@@ -1874,7 +1877,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
    pull back from the held outgoing body, commit at the neutral field,
    then grow the incoming body from its own live orbital position. */
 [data-phase="transferring"] .scene-identity {
-  opacity:.11;
+  opacity:0;
   transform:translateX(-18px);
 }
 
@@ -2125,7 +2128,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .landing-object { left:73%; width:min(34vw,520px); }
 .landing-object figcaption { font-size:11px; line-height:1.4; }
 .focus-satellites {
-  --sat-rx:clamp(140px,14vw,240px);
+  --sat-rx:clamp(164px,15vw,240px);
   --sat-hx:clamp(70px,7vw,120px);
   left:73%;
 }
@@ -2137,6 +2140,39 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .facet-flight-controls button small { font-size:10px; }
 .facet-flight-controls p strong { font-size:11px; }
 .facet-flight-controls p span { font-size:10px; }
+
+@media (min-width:1101px) and (min-height:801px) {
+  [data-phase] .facet-detail {
+    --orbit-center:calc(50% - 42px);
+    --orbit-radius:min(22vh, 240px, calc(50vh - 236px));
+    --orbit-edge:calc(var(--orbit-radius) + 102px);
+  }
+  [data-phase] .landing-object,
+  [data-phase] .focus-satellites { top:var(--orbit-center); }
+  [data-phase] .landing-object { width:min(34vw, 520px, calc(80vh - 210px)); }
+  [data-phase] .focus-satellites {
+    --sat-ry:var(--orbit-radius);
+    --sat-hy:calc(var(--orbit-radius) / 2);
+  }
+  [data-phase] .landing-code {
+    top:auto;
+    bottom:calc(50% + var(--orbit-edge));
+    left:50%;
+    width:max-content;
+    transform:translateX(-50%);
+    font-size:10px;
+  }
+  [data-phase] .landing-object figcaption {
+    top:calc(50% + var(--orbit-edge));
+    bottom:auto;
+    left:50%;
+    width:36vw;
+    transform:translateX(-50%);
+    color:var(--muted);
+    font-size:13px;
+    text-wrap:balance;
+  }
+}
 
 @media (min-width:768px) and (max-width:1100px) and (min-height:561px) {
   .camera-window { top:8%; right:0; bottom:23%; left:44%; }

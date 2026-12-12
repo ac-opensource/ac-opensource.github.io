@@ -82,7 +82,7 @@ async function assertPendingLaunchMotion(page, label) {
   assert.ok(await page.locator("[data-contact-console]").evaluate(function (form) {
     return form.classList.contains("is-preparing");
   }), label + " launch did not expose its preparing visual state");
-  assert.match(await page.locator("#contact-form-status").textContent(), /Preparing payload bay/i);
+  assert.match(await page.locator("#contact-form-status").textContent(), /Preparing your submission/i);
   await page.waitForFunction(function () {
     const visual = document.querySelector("[data-payload-visual]");
     if (!visual) return false;
@@ -112,7 +112,7 @@ async function assertPendingLaunchMotion(page, label) {
   assert.match(recordingMotion.scan, /payload-record-scan/, label + " recording scan is not animated");
   assert.match(recordingMotion.core, /payload-core-record/, label + " recording core is not animated");
   assert.match(recordingMotion.beacon, /payload-beacon-record/, label + " recording beacon is not animated");
-  assert.match(await page.locator("#contact-form-status").textContent(), /Recording payload/i);
+  assert.match(await page.locator("#contact-form-status").textContent(), /Sending your submission. Waiting for storage confirmation/i);
 }
 
 async function testDefaultBoundary(browser, origin) {
@@ -196,7 +196,17 @@ async function testConfiguredContact(browser, origin, local) {
   installPageGuards(page, errors);
 
   await page.goto(origin + "/contact.html?localDemo=1", { waitUntil: "domcontentloaded" });
-  await fillPrivate(page);
+  assert.strictEqual(await page.locator("[data-topology-label]").textContent(), "PRIVATE MESSAGE");
+  assert.strictEqual(await page.locator("[data-submit-label]").textContent(), "Send private message");
+  assert.strictEqual(await page.locator("[data-contact-submit]").isDisabled(), true);
+  const status = page.locator("#contact-form-status");
+  assert.strictEqual(await status.textContent(), "Please provide your name, your email, a message, and storage consent.");
+  await page.locator("#contact-name").fill("Runtime Operator");
+  await page.locator("#contact-email").fill("runtime@example.test");
+  assert.strictEqual(await status.textContent(), "Please provide a message and storage consent.");
+  await page.locator("#contact-message").fill("Hi!");
+  assert.strictEqual(await status.textContent(), "Please provide storage consent.");
+  await page.locator("#contact-storage-consent").check();
   const firstSubmissionId = await page.locator("[data-submission-id]").inputValue();
   assert.strictEqual(firstSubmissionId, "");
   await page.locator("[data-contact-submit]").click();
@@ -208,7 +218,7 @@ async function testConfiguredContact(browser, origin, local) {
     "Editing this preserved private message invalidates the already confirmed route snapshot."
   );
   await waitForState(page, "idle");
-  assert.match(await page.locator("#contact-form-status").textContent(), /ready to request a stored record/i);
+  assert.strictEqual(await page.locator("#contact-form-status").textContent(), "Ready to send your private message.");
   assert.strictEqual(await page.locator("[data-submission-id]").inputValue(), "");
   assert.strictEqual(await page.locator("[data-receipt-id]").isVisible(), false);
   await submitAndSkip(page, "confirmed");
@@ -241,7 +251,9 @@ async function testConfiguredContact(browser, origin, local) {
   assert.strictEqual(await page.locator("#contact-message").getAttribute("required"), null);
   assert.strictEqual(await page.locator("#contact-public-quote").getAttribute("minlength"), null);
   assert.strictEqual(await page.locator("#contact-public-quote").getAttribute("required"), "");
-  assert.strictEqual(await page.locator('[data-module-state="payload"]').textContent(), "BEACON PACKAGE LOADED");
+  assert.strictEqual(await page.locator('[data-module-state="payload"]').textContent(), "QUOTE READY FOR REVIEW");
+  assert.strictEqual(await page.locator("[data-topology-label]").textContent(), "PORTFOLIO QUOTE");
+  assert.strictEqual(await page.locator("[data-submit-label]").textContent(), "Send quote for review");
   await submitAndSkip(page, "pending_moderation");
   const publicSubmissionId = await page.locator("[data-submission-id]").inputValue();
   const storedPublicPayload = JSON.parse(local.recordStore.get(publicSubmissionId).payload_json);
@@ -250,6 +262,7 @@ async function testConfiguredContact(browser, origin, local) {
   assert.match(await page.locator("[data-receipt-heading]").textContent(), /not public/i);
   assert.match(await page.locator("[data-receipt-body]").textContent(), /requires human approval/i);
   assert.strictEqual(await page.locator("[data-contact-console]").getAttribute("data-record-state"), "pending_moderation");
+  assert.strictEqual(await page.locator("[data-submit-label]").textContent(), "Quote awaiting review");
 
   await page.goto(
     origin + "/contact.html?localDemo=1&intent=public&demoScenario=invalid-approved",

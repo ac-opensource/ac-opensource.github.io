@@ -29,6 +29,8 @@
   if (!form || !adapter) return;
 
   const contactEmail = "aarconcepcion@gmail.com";
+  const offlineNotice = "This form is offline. Use the email link below to get in touch.";
+  const sendingNotice = "Sending your submission. Waiting for storage confirmation.";
   const fallbackRuntime = Object.freeze({
     version: 1,
     enabled: false,
@@ -51,6 +53,7 @@
     messageCount: form.querySelector("[data-private-count]"),
     quoteCount: form.querySelector("[data-public-count]"),
     topologyLabel: form.querySelector("[data-topology-label]"),
+    missionState: form.querySelector('[data-module-state="mission"]'),
     progress: form.querySelector("[data-progress-label]"),
     payloadState: form.querySelector('[data-module-state="payload"]'),
     identityMark: form.querySelector(".satellite__identity"),
@@ -151,13 +154,13 @@
     form.classList.toggle("is-recording", recording);
     form.dataset.visualPhase = preparing || recording ? phase : "idle";
     if (preparing) {
-      elements.topologyLabel.textContent = "PREPARING BAY";
-      elements.progress.textContent = "LOCKING MODULES";
-      elements.status.textContent = "Preparing payload bay · locking the integrated modules.";
+      elements.topologyLabel.textContent = "PREPARING";
+      elements.progress.textContent = "FIELDS LOCKED";
+      elements.status.textContent = "Preparing your submission. Editing is paused.";
     } else if (recording) {
-      elements.topologyLabel.textContent = "RECORDING PAYLOAD";
+      elements.topologyLabel.textContent = "SENDING";
       elements.progress.textContent = "AWAITING RECEIPT";
-      elements.status.textContent = "Recording payload · awaiting persistent storage acknowledgement.";
+      elements.status.textContent = sendingNotice;
     }
   }
 
@@ -346,10 +349,11 @@
   function togglePublic() {
     const isPublic = intent() === "public";
     form.dataset.topology = isPublic ? "public" : "private";
-    elements.topologyLabel.textContent = isPublic ? "FEEDBACK SATELLITE" : "PRIVATE CAPSULE";
+    elements.topologyLabel.textContent = isPublic ? "PORTFOLIO QUOTE" : "PRIVATE MESSAGE";
+    elements.missionState.textContent = elements.topologyLabel.textContent + " SELECTED";
     elements.publicFields.hidden = !isPublic;
     elements.message.required = !isPublic;
-    elements.payloadState.textContent = isPublic ? "BEACON PACKAGE LOADED" : "MISSION CORE LOADED";
+    elements.payloadState.textContent = isPublic ? "QUOTE READY FOR REVIEW" : "MESSAGE READY";
     elements.quote.disabled = !isPublic;
     elements.quote.required = isPublic;
     elements.target.disabled = !isPublic;
@@ -384,7 +388,12 @@
       return elements.quote.value.trim() ? "consent to review the quote" : "the quote for review";
     }
     if (moduleName === "release") return "storage consent";
-    return "a payload topology";
+    return "a message type";
+  }
+
+  function formatMissingFields(fields) {
+    if (fields.length <= 2) return fields.join(" and ");
+    return fields.slice(0, -1).join(", ") + ", and " + fields.at(-1);
   }
 
   function setPart(moduleName, loaded) {
@@ -422,19 +431,17 @@
       ? elements.name.value.trim().toUpperCase()
       : "ID";
     elements.submit.disabled = !online() || !ready || submitting || terminalState;
-    elements.submitLabel.textContent = !online()
-      ? "Record service offline"
-      : submitting
-        ? "Recording payload…"
-        : ready
-          ? (intent() === "public" ? "Launch review record" : "Launch private record")
-          : "Integrate payload";
+    const isPublic = intent() === "public";
+    if (!online()) elements.submitLabel.textContent = "Form unavailable";
+    else if (submitting) elements.submitLabel.textContent = "Sending…";
+    else if (terminalState) elements.submitLabel.textContent = isPublic ? "Quote awaiting review" : "Private message saved";
+    else elements.submitLabel.textContent = isPublic ? "Send quote for review" : "Send private message";
     if (options && options.announce && !submitting && !terminalState) {
       elements.status.textContent = !online()
-        ? "Payload stays local · the personal record service is not connected in this build."
+        ? offlineNotice
         : ready
-          ? "Payload integrated · ready to request a stored record."
-          : "Fairing open · still needed: " + missing.join(", ") + " · nothing recorded.";
+          ? (isPublic ? "Ready to send your quote for review." : "Ready to send your private message.")
+          : "Please provide " + formatMissingFields(missing) + ".";
     }
   }
 
@@ -484,12 +491,12 @@
     elements.receiptId.textContent = "OPAQUE RECEIPT · " + result.receiptId;
     if (result.state === adapter.STATES.PENDING_MODERATION) {
       elements.receiptKicker.textContent = "[stored review request]";
-      elements.receiptHeading.textContent = "Review request stored — not public.";
-      elements.receiptBody.textContent = "The private record exists, but the separate quote still requires human approval before it can appear anywhere.";
+      elements.receiptHeading.textContent = "Quote saved for review. It’s not public.";
+      elements.receiptBody.textContent = "Your quote requires human approval before publication. Your message and email stay private.";
     } else {
       elements.receiptKicker.textContent = "[stored private record]";
-      elements.receiptHeading.textContent = "Private contact record stored.";
-      elements.receiptBody.textContent = "The record service acknowledged persistence. This does not claim an email notification or reply has already happened.";
+      elements.receiptHeading.textContent = "Private message saved.";
+      elements.receiptBody.textContent = "This receipt confirms storage only. A reply or email notification is still unconfirmed.";
     }
   }
 
@@ -500,22 +507,22 @@
     form.classList.add("is-deployed");
     elements.skip.hidden = true;
     elements.status.textContent = intent() === "public"
-      ? "Record complete · public quote remains pending human review."
-      : "Record complete · private payload is ready for Andrew's review.";
+      ? "Your quote is waiting for human review."
+      : "Your private message is ready for Andrew to review.";
   }
 
   function deploy(result) {
     terminalState = true;
     setLaunchVisualPhase("idle");
     showReceipt(result);
-    elements.status.textContent = "Storage confirmed · preparing the deployment bay.";
+    elements.status.textContent = "Storage confirmed. Preparing the animation.";
     elements.skip.hidden = reducedMotion.matches;
     after(reducedMotion.matches ? 0 : 120, function () {
       form.classList.add("is-sealing");
       after(reducedMotion.matches ? 0 : 700, function () {
         form.classList.remove("is-sealing");
         form.classList.add("is-deploying");
-        elements.status.textContent = "Record confirmed · deployment animation is visual only.";
+        elements.status.textContent = "Storage confirmed. You can skip the animation.";
       });
       after(reducedMotion.matches ? 10 : 2980, finishDeployment);
     });
@@ -526,12 +533,12 @@
     if (next === adapter.STATES.VALIDATING) {
       form.dataset.recordState = next;
       if (form.dataset.visualPhase !== "preparing") {
-        elements.status.textContent = "Checking payload locally · no request completed yet.";
+        elements.status.textContent = "Checking your submission before sending.";
       }
     } else if (next === adapter.STATES.SUBMITTING) {
       form.dataset.recordState = next;
       if (form.dataset.visualPhase !== "preparing") {
-        elements.status.textContent = "Recording payload · awaiting persistent storage acknowledgement.";
+        elements.status.textContent = sendingNotice;
       }
     }
   }
@@ -543,7 +550,7 @@
       value = payload();
       adapter.validatePayload(value);
     } catch (error) {
-      elements.status.textContent = "Integration stopped locally · " + error.message + " Nothing was recorded.";
+      elements.status.textContent = error.message + " Nothing was sent.";
       return;
     }
 
@@ -577,11 +584,11 @@
       setLaunchVisualPhase("idle");
       form.dataset.recordState = "failed";
       elements.runtimeMessage.dataset.runtimeState = "failed";
-      elements.status.textContent = "Storage was not confirmed. Your payload is preserved for retry.";
+      elements.status.textContent = "Storage was not confirmed. Your entries are here if you want to retry.";
       elements.receipt.hidden = false;
       elements.receiptKicker.textContent = "[record attempt failed]";
-      elements.receiptHeading.textContent = "No stored record is being claimed.";
-      elements.receiptBody.textContent = "The service did not return a valid persistence acknowledgement. Retry uses the same idempotency key unless you edit the payload.";
+      elements.receiptHeading.textContent = "We couldn’t confirm that your submission was saved.";
+      elements.receiptBody.textContent = "Retry uses the same submission ID. Editing the form creates a new submission.";
       elements.receiptId.hidden = true;
       showEmailFallback(value);
       elements.retry.hidden = false;
@@ -625,12 +632,12 @@
     event.preventDefault();
     update({ announce: true });
     if (!online()) {
-      elements.status.textContent = "Nothing recorded · the personal record service still needs deployment from the correct Google account.";
+      elements.status.textContent = offlineNotice;
       return;
     }
     if (!form.checkValidity()) {
       form.reportValidity();
-      elements.status.textContent = "Integration stopped locally · complete the highlighted module. Nothing was recorded.";
+      elements.status.textContent = "Check the highlighted field. Nothing was sent.";
       return;
     }
     if (!submitting && !terminalState) submitRecord();
@@ -647,7 +654,7 @@
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) return;
     resetResultForEdit();
-    elements.status.textContent = "Payload state restored · nothing newly recorded.";
+    elements.status.textContent = "Form restored. Nothing new was sent.";
     update();
   });
 
@@ -680,6 +687,5 @@
     elements.runtimeMessage.dataset.runtimeState = "offline";
     elements.runtimeMessage.textContent = "Record service awaiting personal Google deployment.";
   }
-  togglePublic();
-  update();
+  update({ announce: true });
 })();

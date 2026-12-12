@@ -112,7 +112,7 @@ function main() {
     assert.equal((adoptedExperiment.match(/data-site-search-link/g) || []).length, 1);
     assert(adoptedExperiment.includes("data-site-search-slot"));
     assert(!adoptedExperiment.includes("[site: online]"));
-    ["index.html", "about.html", "work.html", "contact.html", "resume.html", "blog/index.html", "search.html"]
+    ["index.html", "about.html", "work.html", "contact.html", "resume.html", "blog/index.html", "search.html", "signals.html"]
       .forEach((relativePath) => {
         const source = fs.readFileSync(path.join(ROOT_DIR, relativePath), "utf8");
         const injected = injectSharedSiteTools(source, relativePath);
