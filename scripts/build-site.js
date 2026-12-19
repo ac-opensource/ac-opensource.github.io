@@ -320,9 +320,15 @@ function populateStagingDirectory(stagingRoot, { dbPath } = {}) {
   const currentWorkPath = path.join(ROOT_DIR, "assets", "data", "current-work.json");
   const homepagePath = path.join(stagingRoot, "index.html");
   const currentWork = JSON.parse(fs.readFileSync(currentWorkPath, "utf8"));
+  const intro = fs.readFileSync(path.join(stagingRoot, "intro.html"), "utf8");
+  const flight = intro.match(/<main>([\s\S]+?)<\/main>/)?.[1];
+  if (!flight) throw new Error("Missing portfolio flight in intro.html");
+  const homepage = renderCurrentWorkRadar(fs.readFileSync(homepagePath, "utf8"), currentWork);
   fs.writeFileSync(
     homepagePath,
-    renderCurrentWorkRadar(fs.readFileSync(homepagePath, "utf8"), currentWork),
+    homepage.replace("<!-- portfolio-flight -->", () => flight
+      .replace("<h1 ", "<h2 ").replace("</h1>", "</h2>")
+      .replace('href="/">Exit intro', 'href="#dashboard">Back to top')),
     "utf8"
   );
 

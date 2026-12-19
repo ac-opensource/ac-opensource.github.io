@@ -73,6 +73,10 @@
   const canvasState = {
     animationFrame: 0,
     budget: null,
+    approach: 0,
+    approachStart: 0,
+    approachDirection: 0,
+    labelApproach: 0,
     context: elements.canvas.getContext("2d", { alpha: true }),
     companionParticles: [],
     dpr: 1,
@@ -259,13 +263,29 @@
     };
   }
 
-  function spiralPoint(progress, arm, centerX, centerY, radiusX, radiusY, angleJitter = 0, radialJitter = 0) {
+  function spiralPoint(progress, arm, centerX, centerY, radiusX, radiusY, angleJitter = 0, radialJitter = 0, approach = canvasState.approach) {
     const angle = arm * Math.PI * 2 / geometry.arms + progress * geometry.twist + geometry.phase + angleJitter;
     const radius = Math.max(0, progress + radialJitter);
+    if (approach) return projectDisk(angle, radius, centerX, centerY, radiusX, radiusY, 0, approach);
     return {
       angle,
       x: centerX + Math.cos(angle) * radius * radiusX,
       y: centerY + Math.sin(angle) * radius * radiusY
+    };
+  }
+
+  // Keep the rim in frame while moving toward the bulge. The near side of
+  // the inclined disk advances faster. WebGL uses the same projection.
+  function projectDisk(angle, radius, centerX, centerY, radiusX, radiusY, depth = 0, approach = canvasState.approach) {
+    const turn = angle - approach * 0.34;
+    const sine = Math.sin(turn);
+    const relief = Math.max(0, 1 - radius) * (0.76 + 0.38 * sine * radius + depth);
+    const scale = 1 / (1 - approach * relief);
+    return {
+      angle: turn,
+      x: centerX + Math.cos(turn) * radius * radiusX * scale,
+      y: centerY + sine * radius * radiusY * scale,
+      scale
     };
   }
 
@@ -364,6 +384,7 @@
         uniform float reduced;
         uniform float orbital;
         uniform float formation;
+        uniform float approach;
         varying vec2 textureUv;
         varying vec2 hazeUv;
         varying float haze;
@@ -428,11 +449,15 @@
                 corner += tangent * dot(corner, tangent) * (stretch - 1.0);
                 alpha /= sqrt(stretch);
               }
-              point = corner + anchor.xy + field.xy + vec2(cos(angle), sin(angle)) * radius * axes;
+              angle -= approach * 0.34;
+              vec2 direction = vec2(cos(angle), sin(angle));
+              float depth = (fract(orbit.w * 1.618034) - 0.5) * 0.26;
+              float relief = max(0.0, 1.0 - radius) * (0.76 + 0.38 * direction.y * radius + depth);
+              point = anchor.xy + field.xy + (corner + direction * radius * axes) / (1.0 - approach * relief);
               alpha *= mix(0.9 + sin(elapsed * 0.45 + orbit.w) * 0.1, 1.0, reduced);
             } else if (anchor.z > 0.5) {
               // The bulge glow condenses first; its bright core point follows.
-              point = corner * mix(0.5, 1.0, bulge) + anchor.xy + field.xy;
+              point = corner * mix(0.5, 1.0, bulge) * (1.0 + approach * 0.85) + anchor.xy + field.xy;
               bool corePoint = uv.x < 0.25 && uv.y < 0.25;
               alpha *= corePoint ? smoothstep(0.25, 0.7, formation) : bulge;
             } else {
@@ -498,6 +523,7 @@
       const elapsed = gl.getUniformLocation(program, "elapsed");
       const reduced = gl.getUniformLocation(program, "reduced");
       const formation = gl.getUniformLocation(program, "formation");
+      const approach = gl.getUniformLocation(program, "approach");
       const orbitLocation = gl.getAttribLocation(program, "orbit");
       const anchorLocation = gl.getAttribLocation(program, "anchor");
       staticBuffer = gl.createBuffer();
@@ -587,6 +613,7 @@
           gl.uniform1f(elapsed, canvasState.elapsed);
           gl.uniform1f(reduced, reducedMotion.matches ? 1 : 0);
           gl.uniform1f(formation, companion ? 1 : canvasState.formation);
+          gl.uniform1f(approach, canvasState.approach);
           gl.uniform4f(field, centerX, centerY, radiusX, radiusY * (companion ? 0.78 : 1));
           gl.drawArrays(gl.TRIANGLES, 0, staticCount);
         },
@@ -695,6 +722,7 @@
     const coreRect = elements.core.getBoundingClientRect();
     canvasState.width = Math.max(1, Math.round(heroRect.width));
     canvasState.height = Math.max(1, Math.round(heroRect.height));
+    canvasState.approachStart = Math.max(0, fieldRect.top + window.scrollY - canvasState.parallax.y - canvasState.mergerOffset.y - 100);
     const previousTier = canvasState.budget?.tier;
     canvasState.budget = performanceBudgetFor(canvasState.width);
     canvasState.dpr = Math.min(window.devicePixelRatio || 1, canvasState.budget.dpr);
@@ -1081,6 +1109,27 @@
     });
   }
 
+  function updateApproach(delta) {
+    const current = canvasState.approach;
+    const distance = canvasState.field.radiusY * 1.65;
+    const start = canvasState.approachStart;
+    const target = smoothstep(start, start + distance, window.scrollY);
+    if (reducedMotion.matches || canvasState.merger.target) {
+      canvasState.approach = 0;
+    } else if (!canvasState.paused && !state.selected && delta) {
+      const next = current + (target - current) * (1 - Math.exp(-delta * 12));
+      canvasState.approach = Math.abs(target - next) < 0.001 ? target : next;
+    }
+    if (current === canvasState.approach) return;
+    elements.core.parentElement.style.transform = `translate(-50%, -50%) scale(${1 + canvasState.approach * 0.85})`;
+    const direction = Math.sign(target - canvasState.approach);
+    const turn = direction !== canvasState.approachDirection;
+    canvasState.approachDirection = direction;
+    if (!canvasState.merger.target && (turn || Math.abs(canvasState.approach - canvasState.labelApproach) > 0.1)) {
+      scheduleLabelCollisions();
+    }
+  }
+
   function drawGalaxy(time) {
     const context = canvasState.context;
     if (!context || !canvasState.width || !canvasState.height) return;
@@ -1090,6 +1139,7 @@
     canvasState.elapsed += delta;
     if (canvasState.formation < 1) setFormation(canvasState.formation + delta / FORMATION_SECONDS);
     if (canvasState.release < 1) canvasState.release = Math.min(1, canvasState.release + delta / 1.4);
+    updateApproach(delta);
     updateOrbitingNodes();
     const parallax = canvasState.parallax;
     if (!reducedMotion.matches && !canvasState.paused) {
@@ -1158,16 +1208,18 @@
           const angle = orbitalAngle(particle, Boolean(merger.target));
           const radius = particle.radius + particle.radialJitter;
           const pose = merger.target ? null : formationPose(particle, angle, radius, radiusX, radiusY);
+          const phase = particle.phase * 1.618034;
+          const point = projectDisk(pose?.angle ?? angle, pose?.radius ?? radius, centerX, centerY, radiusX,
+            pose?.radiusY ?? radiusY * (merger.target ? 0.78 : 1), (phase - Math.floor(phase) - 0.5) * 0.26);
           if (pose) {
-            return { x: centerX + Math.cos(pose.angle) * pose.radius * radiusX,
-              y: centerY + Math.sin(pose.angle) * pose.radius * pose.radiusY, alpha: pose.alpha, scale: pose.scale };
+            point.alpha = pose.alpha;
+            point.scale *= pose.scale;
           }
-          return { x: centerX + Math.cos(angle) * radius * radiusX,
-            y: centerY + Math.sin(angle) * radius * radiusY * (merger.target ? 0.78 : 1) };
+          return point;
         }, clock);
         const bulge = merger.target ? 1 : smoothstep(0, 0.45, canvasState.formation);
         const corePoint = merger.target ? 1 : smoothstep(0.25, 0.7, canvasState.formation);
-        drawNucleus(context, centerX, centerY, Math.min(radiusX, radiusY) * 0.4 * (0.5 + 0.5 * bulge), bulge, corePoint);
+        drawNucleus(context, centerX, centerY, Math.min(radiusX, radiusY) * 0.4 * (0.5 + 0.5 * bulge) * (1 + canvasState.approach * 0.85), bulge, corePoint);
       }
     }
     canvasState.gpu?.flush();
@@ -1240,14 +1292,14 @@
     observer.observe(elements.hero);
   }
 
-  function nodePosition(index, total, elapsed = canvasState.elapsed) {
+  function nodePosition(index, total, elapsed = canvasState.elapsed, approach = canvasState.approach) {
     const rings = Math.ceil(total / geometry.arms);
     const arm = index % geometry.arms;
     const ring = Math.floor(index / geometry.arms);
     const progress = rings <= 1 ? 0.5 : (ring + 0.32) / (rings - 0.2);
     const radius = 0.3 + progress * 0.65;
     const spin = canvasState.formationNodes ? formationSpin(radius, elapsed) : 0;
-    const point = spiralPoint(radius, arm, geometry.centerX * 100, geometry.centerY * 100, geometry.radiusX * 100, geometry.radiusY * 100, orbitalOffset(radius, elapsed) + spin);
+    const point = spiralPoint(radius, arm, geometry.centerX * 100, geometry.centerY * 100, geometry.radiusX * 100, geometry.radiusY * 100, orbitalOffset(radius, elapsed) + spin, 0, approach);
     return {
       angle: point.angle,
       arm,
@@ -1392,13 +1444,16 @@
     const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
     // Check the same orbital clock at the next layout pass, without measuring on every frame.
     const orbiting = !canvasState.merger.target && canvasState.formation >= 0.9 && shouldAnimateGalaxy();
+    canvasState.labelApproach = canvasState.approach;
+    const nextApproach = Math.max(0, Math.min(1, canvasState.approach + canvasState.approachDirection * 0.14));
+    const nextTime = canvasState.elapsed + (canvasState.approachDirection ? 0.25 : LABEL_LAYOUT_SECONDS);
     const markers = [...nodeElements.values()]
       .filter((node) => !node.classList.contains("is-muted"))
       .map((node, index) => {
         const rect = node.getBoundingClientRect();
         const centerX = rect.left + rect.width / 2;
         const centerY = rect.top + rect.height / 2;
-        const next = orbiting ? nodePosition(index, posts.length, canvasState.elapsed + LABEL_LAYOUT_SECONDS) : null;
+        const next = orbiting ? nodePosition(index, posts.length, nextTime, nextApproach) : null;
         const nextX = next ? fieldRect.left + fieldRect.width * next.x / 100 : centerX;
         const nextY = next ? fieldRect.top + fieldRect.height * next.y / 100 : centerY;
         return { node, centerX, centerY, nextX, nextY };
@@ -2325,6 +2380,11 @@
     render();
     observeGalaxyVisibility();
     startGalaxy();
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(() => {
+        if (elements.hero.offsetHeight !== canvasState.height || elements.hero.offsetWidth !== canvasState.width) resizeCanvas();
+      }).observe(elements.hero);
+    }
     requestAnimationFrame(syncCategoryRailAffordance);
     document.fonts?.ready.then(() => scheduleLabelCollisions({ updateFocus: true }));
   }
@@ -2337,6 +2397,7 @@
       const field = elements.field.getBoundingClientRect();
       return {
         elapsed: canvasState.elapsed, formation: canvasState.formation, paused: canvasState.paused,
+        approach: canvasState.approach,
         mode: canvasState.merger.progress > 0 ? "encounter" : "spiral",
         focus: { x: core.left + core.width / 2, y: core.top + core.height / 2,
           r: field.width * geometry.radiusX, radiusX: field.width * geometry.radiusX, radiusY: field.height * geometry.radiusY },

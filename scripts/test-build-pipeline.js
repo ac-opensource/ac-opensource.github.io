@@ -327,10 +327,10 @@ function main() {
       throw new Error("Article hero images must render without a show/hide animation.");
     }
     if (!/\/assets\/css\/article-debrief\.css\?v=[^"']+/.test(firstPostPage)
-      || !firstPostPage.includes('/assets/js/article-debrief.js?v=20260807-regions1')
+      || !firstPostPage.includes('/assets/js/article-debrief.js?v=20261219-reading1')
       || !firstPostPage.includes('/assets/css/universe-field-map.css?v=20261005-design1')
       || !firstPostPage.includes('/assets/css/universe-perspective-navigation.css?v=20261111-spatial6')
-      || !firstPostPage.includes('/assets/js/universe-theme-transition.js?v=20261111-speed1')
+      || !firstPostPage.includes('/assets/js/universe-theme-transition.js?v=20261219-orbit3')
       || !firstPostPage.includes('/assets/js/universe-solid-field.js?v=20261006-identity1')
       || !firstPostPage.includes('/assets/js/universe-field-map.js?v=20261004-sky1')) {
       throw new Error("Generated articles are missing their region and shared navigation assets.");

@@ -1,0 +1,386 @@
+.intro-page, #dashboard, .voyage { overflow-anchor: none; }
+.intro-page { margin: 0; background: #03050c; }
+.voyage {
+  --edge: clamp(22px, 4vw, 78px);
+  --display: "Space Grotesk", sans-serif;
+  --ice: #c6daff;
+  --sky: #03050c;
+  --view: 100svh;
+  position: relative;
+  isolation: isolate;
+  z-index: 6;
+  overflow: clip;
+  color-scheme: dark;
+  background: var(--sky);
+  color: white;
+  font: 1rem/1.5 "Manrope", sans-serif;
+}
+.voyage *, .voyage *::before, .voyage *::after { box-sizing: border-box; }
+.voyage :is(h1,h2,p,figure) { margin: 0; }
+.voyage a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; }
+.voyage a:hover { color: var(--ice); }
+.voyage :focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; }
+#sky, .flight-window {
+  display: block;
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: var(--view);
+  margin-bottom: calc(-1 * var(--view));
+  pointer-events: none;
+}
+#sky { background: radial-gradient(ellipse at 55% 39%, #10162a, #070a15 54%, #02040b); }
+.flight-window { z-index: 4; }
+.flight-window a { pointer-events: auto; }
+.flight-window, .voyage :is(h1,h2,figcaption,.location,.posts small) {
+  font: 600 .72rem/1.4 var(--display);
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.flight-window header {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 3vw, 60px);
+  padding: max(2svh, env(safe-area-inset-top)) var(--edge) 3svh;
+  background: linear-gradient(#02040cc9, transparent);
+}
+.flight-window header a { gap: .65rem; }
+.flight-window header span { font: 300 1.3rem var(--display); }
+.flight-window .signature { margin-right: auto; font-size: .82rem; letter-spacing: .025em; }
+.signature svg { width: 2rem; height: 2rem; }
+.flight-window nav {
+  position: absolute;
+  top: 50%;
+  right: 1.5vw;
+  translate: 0 -50%;
+  display: flex;
+  flex-direction: column;
+  --step: clamp(44px, 7svh, 84px);
+}
+.flight-window nav::before, .flight-window nav::after {
+  content: "";
+  position: absolute;
+  right: 22px;
+  top: calc(.5 * var(--step));
+  width: 1px;
+  bottom: calc(.5 * var(--step));
+  background: #ffffff42;
+}
+.flight-window nav::after {
+  background: white;
+  box-shadow: 0 0 8px #b9d6ff;
+  transform: scaleY(var(--progress, 0));
+  transform-origin: top;
+}
+.flight-window nav a {
+  position: relative;
+  height: var(--step);
+  justify-content: flex-end;
+  padding-inline: 10px 44px;
+  font-size: .62rem;
+  letter-spacing: .1em;
+  color: transparent;
+  text-shadow: none;
+}
+.flight-window nav a::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid #e5efff;
+  background: var(--sky);
+}
+.flight-window nav a:is(:hover,:focus-visible,[aria-current]) { color: white; text-shadow: 0 1px 5px black; }
+.flight-window nav a:is(:hover,:focus-visible,[aria-current])::after { background: white; box-shadow: 0 0 12px #b2d9ff; }
+.voyage > section {
+  position: relative;
+  display: grid;
+  min-height: var(--view);
+  align-items: center;
+  grid-template-columns: 43% 52%;
+  padding: max(86px, 11svh) var(--edge);
+  pointer-events: none;
+}
+.voyage :is(.copy,.art,.location) { pointer-events: auto; }
+.voyage .copy {
+  z-index: 2;
+  align-self: end;
+  position: relative;
+  text-shadow: 0 2px 12px #030711;
+}
+.voyage .copy::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -60% -30% -70% -65%;
+  background: radial-gradient(ellipse closest-side, #020512ee 20%, #02051099 60%, transparent);
+  pointer-events: none;
+}
+.voyage :is(h1,h2) { color: var(--ice); margin: 0 0 .8rem; }
+.voyage .copy p {
+  max-width: 26em;
+  font: 500 clamp(1.2rem, 1.8vw, 2rem)/1.38 var(--display);
+  letter-spacing: -.025em;
+  text-wrap: pretty;
+}
+.voyage .copy a {
+  gap: .65em;
+  margin: .85rem 1.25rem 0 0;
+  border-bottom: 1px solid #b0ceff99;
+  font: 600 clamp(.87rem, 1.05vw, 1rem) var(--display);
+}
+.voyage .copy a:last-child { margin-right: 0; }
+.voyage .copy span { font-size: 1.2em; }
+.voyage #start .copy { grid-column: 1 / -1; max-width: 32em; }
+.voyage #writing { grid-template-columns: 50% 47%; }
+#writing .copy { grid-column: 2; grid-row: 1; padding-left: 5%; }
+#writing .art { grid-column: 1; grid-row: 1; }
+.art { position: relative; justify-self: center; width: min(85%, 70svh, 730px); aspect-ratio: 5/4; }
+.art svg { position: absolute; inset: 0; width: 100%; height: 100%; color: #c4deff59; pointer-events: none; }
+.projects, .posts { background: radial-gradient(ellipse, #04091699, transparent 71%); }
+.projects::before {
+  content: "";
+  position: absolute;
+  inset: -12% 0;
+  background: radial-gradient(closest-side, #fff 0 1.6%, #ffe2a8 2%, #feb862aa 3%, #e489383d 6%, #dc773012 14%, transparent 47%);
+}
+.projects a {
+  position: absolute;
+  flex-direction: column;
+  justify-content: center;
+  translate: -50% -50%;
+  width: max-content;
+  font: 500 clamp(.75rem, 1.1vw, 1.05rem) var(--display);
+  text-shadow: 0 1px 5px #020414, 0 1px 12px #020414;
+}
+.projects img {
+  width: clamp(42px, min(5.1vw, 8svh), 82px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px #bfdbff12, 0 7px 32px #02050fb0;
+  margin-bottom: .65em;
+}
+.projects a:is(:hover,:focus-visible) img { box-shadow: 0 0 0 5px #c9dbff42, 0 0 36px #7b9fff8a; }
+.projects a:nth-of-type(1) { left: 29%; top: 24%; }
+.projects a:nth-of-type(2) { left: 66%; top: 15%; }
+.projects a:nth-of-type(3) { left: 86%; top: 51%; }
+.projects a:nth-of-type(4) { left: 55%; top: 80%; }
+.projects a:nth-of-type(5) { left: 14%; top: 69%; }
+.posts a {
+  position: absolute;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  translate: 0 -50%;
+  width: max-content;
+  max-width: 66%;
+  padding-left: clamp(20px, 2.2vw, 44px);
+  font: 500 clamp(1rem, 1.45vw, 1.5rem)/1.25 var(--display);
+  text-wrap: balance;
+  text-shadow: 0 1px 4px #02050f, 0 2px 10px #02050f;
+}
+.posts a:nth-of-type(1) { left: 29.2%; top: 17%; }
+.posts a:nth-of-type(2) { left: 13.2%; top: 50%; }
+.posts a:nth-of-type(3) { left: 32.4%; top: 83%; }
+.posts small { display: block; font-size: .64rem; color: var(--ice); margin-bottom: .35em; }
+.posts a::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  translate: -50% 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 6px 1px white, 0 0 20px 5px #95c2ff, 0 0 48px 8px #87aaff92;
+}
+.posts a:is(:hover,:focus-visible)::before { box-shadow: 0 0 12px 4px #fff9ba, 0 0 32px 9px #ffac5699; }
+.moon { width: min(82%, 62svh, 740px); aspect-ratio: 1; text-align: center; }
+.moon img {
+  border-radius: 50%;
+  width: 100%;
+  height: auto;
+  display: block;
+  mask-image: radial-gradient(closest-side, black 83%, transparent 88%);
+}
+.voyage figcaption, .voyage .location { font-size: .64rem; color: #d7e4ff; }
+.landscape, #contact::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 55%;
+  mask-image: linear-gradient(transparent, black 36%);
+}
+#contact::before {
+  content: "";
+  z-index: 1;
+  background: linear-gradient(to right, #030913e8, #03091300 85%), linear-gradient(transparent 50%, #03091399);
+}
+.location { position: absolute; right: var(--edge); bottom: 13svh; z-index: 1; }
+#contact .copy { grid-column: 1 / -1; max-width: min(34em, 56%); }
+#contact .landscape { transform-origin: 60% 85%; }
+.voyage #contact::before { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  html.ready { scroll-behavior: smooth; }
+  #dashboard[data-docked]:not(:has([data-selected])) {
+    position: sticky;
+    top: var(--hold);
+    z-index: 5;
+  }
+  #dashboard[data-docked]:not([data-approach]) + .flying { opacity: 0; }
+  #dashboard [data-phase="overview"] :is(.scene-identity, .scene-controls, .scene-readout, .node-label, .camera-window) {
+    transition-property: transform, color;
+  }
+  #dashboard[data-approach]::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    background: radial-gradient(ellipse at 55% 39%, #10162a, #070a15 54%, #02040b);
+    opacity: var(--night);
+    mask-image: radial-gradient(farthest-corner at var(--center), black var(--reach), transparent calc(var(--reach) + 88%));
+    pointer-events: none;
+  }
+  #dashboard[data-approach] :is(.orbital-landing, .overview-layer) {
+    overflow: visible;
+    background: transparent;
+  }
+  #dashboard[data-approach] :is(.scene-identity, .scene-controls, .scene-readout, .track i, .datum, .node-label, .site-topbar) {
+    opacity: var(--ink-light);
+    transition: none;
+  }
+  #dashboard[data-approach][data-zooming] .dashboard-preview { visibility: hidden; }
+  #dashboard[data-approach] .camera-window {
+    overflow: visible;
+    transform-origin: var(--pivot);
+    translate: var(--pan);
+    scale: var(--zoom);
+    opacity: var(--ring-light);
+    transition: none;
+  }
+  #dashboard[data-approach] .sculpture { opacity: var(--sculpture-light); }
+  #dashboard[data-approach][data-dark-index] .field-map { color: #e2edff; --blue: #91c5ff; }
+  #dashboard[data-approach] .field-origin { opacity: var(--core-light); }
+  #dashboard[data-approach] .field-map {
+    position: fixed;
+    left: var(--index-left);
+    transform: translateY(var(--pin));
+    opacity: var(--index-light);
+  }
+  #dashboard[data-approach][data-departed] :is(.scene-identity,.scene-controls,.orbit-node,.orbit-node *, .site-topbar) { pointer-events: none; }
+  #dashboard[data-approach][data-index-away] .field-map { pointer-events: none; }
+  #dashboard[data-approach] + .flying {
+    overflow: visible;
+    background: transparent;
+    pointer-events: none;
+  }
+  #dashboard[data-approach] + .flying :is(#sky,.flight-window) {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+  }
+  #dashboard[data-approach] + .flying #sky {
+    background: transparent;
+    opacity: var(--starlight);
+  }
+  #dashboard + .flying .flight-window:not(:focus-within) > * { opacity: var(--arrival); }
+  #dashboard + .flying .flight-window[data-entering] a { pointer-events: none; }
+  .has-js .voyage:not(.reading) > section:not(:last-child),
+  .voyage.flying > section:not(:last-child) { margin-bottom: 112svh; }
+  .flying :is(.art, .copy, .location) { opacity: var(--light, 1); transform: var(--pose); }
+  .flying [data-distant] { pointer-events: none; }
+  .flying .art :is(span, figcaption) { opacity: var(--label); }
+  .flying #contact::before, .flying .landscape {
+    opacity: var(--daylight);
+    transform: var(--horizon);
+  }
+}
+@media (max-width: 760px), (max-aspect-ratio: 1/1), (max-height: 530px) {
+  .flight-window header { font-size: .62rem; padding-block: max(8px, env(safe-area-inset-top)) 12px; }
+  .flight-window .signature { font-size: .65rem; }
+  .flight-window header a { gap: 5px; }
+  .signature svg { width: 22px; height: 22px; }
+  .flight-window nav {
+    inset: auto 0 0;
+    translate: none;
+    flex-direction: row;
+    justify-content: center;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: linear-gradient(transparent, #040712d9 48%);
+  }
+  .flight-window nav::before, .flight-window nav::after {
+    top: 0;
+    left: 10%;
+    right: 10%;
+    width: auto;
+    height: 1px;
+  }
+  .flight-window nav::after { transform: scaleX(var(--progress, 0)); transform-origin: left; }
+  .flight-window nav a {
+    width: 20%;
+    height: 48px;
+    justify-content: center;
+    padding-inline: 0;
+    font-size: .55rem;
+    letter-spacing: .045em;
+    color: #bfcbe4;
+  }
+  .flight-window nav a::after { right: auto; top: -3px; width: 7px; height: 7px; }
+  .voyage > section { padding-block: 62px max(74px, calc(60px + env(safe-area-inset-bottom))); }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 1/1) {
+  .voyage > section, .voyage #writing {
+    grid-template-columns: 100%;
+    grid-template-rows: 1fr auto;
+    row-gap: 12px;
+  }
+  .voyage :is(#writing,section) .copy { grid-column: 1; grid-row: 2; padding: 0; }
+  .voyage .art { grid-row: 1; width: min(94%, 45svh); }
+  .voyage .moon { width: min(88%, 34svh); margin-bottom: 1rem; }
+  .voyage :is(h1,h2) { font-size: .64rem; margin-bottom: .5rem; }
+  .voyage .copy p { font-size: clamp(1.05rem, 3.7vw, 1.55rem); }
+  .voyage .copy a { margin: .6rem 1rem 0 0; font-size: .85rem; }
+  .projects img { width: clamp(36px, 5.8svh, 58px); }
+  .projects a { font-size: .68rem; }
+  .posts a { font-size: clamp(.88rem, 3.6vw, 1.18rem); }
+  .posts small { font-size: .56rem; }
+  #contact .copy { max-width: 100%; }
+  #contact::before { background: linear-gradient(#03091366, #030913ad 55%, #03091340); }
+  .voyage .location { left: var(--edge); right: auto; top: 14svh; bottom: auto; }
+}
+@media (max-width: 460px) {
+  .voyage { --edge: 18px; }
+  .flight-window .signature { font-size: .6rem; }
+  .flight-window header { gap: 12px; font-size: .55rem; letter-spacing: .04em; }
+  .flight-window header span { font-size: 1rem; }
+  .flight-window header a { gap: 3px; }
+  .signature svg { width: 19px; height: 19px; }
+}
+@media (orientation: portrait) and (max-height: 700px) {
+  .voyage .art { width: min(92%, 38svh); }
+  .voyage .moon { width: 27svh; margin-bottom: .25rem; }
+  .moon figcaption { width: max-content; position: relative; left: 50%; translate: -50% 0; }
+  .voyage .copy p { font-size: .94rem; line-height: 1.36; }
+  .voyage .copy a { margin-top: .25rem; }
+  .posts a { font-size: .8rem; }
+  .voyage figcaption { font-size: .56rem; letter-spacing: .06em; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .flight-window header { padding-block: 0; }
+  .voyage > section { padding-block: 50px 58px; }
+  .voyage .copy p { font-size: clamp(.82rem, 1.9vw, 1rem); }
+  .voyage .copy a { margin: .3rem .6rem 0 0; font-size: .79rem; }
+  .voyage :is(h1,h2) { margin-bottom: .4rem; font-size: .62rem; }
+  .art { width: min(95%, 72svh); }
+  .posts { width: min(98%, 79svh); }
+  .moon { width: 55svh; }
+  .projects img { width: 30px; }
+  .projects a { font-size: .58rem; }
+  .posts a { font-size: .75rem; }
+  .voyage .location { right: 4vw; bottom: 20svh; font-size: .54rem; }
+}

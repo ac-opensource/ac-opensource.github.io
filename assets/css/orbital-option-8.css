@@ -21,15 +21,21 @@
 [hidden] { display: none !important; }
 html { min-width: 320px; min-height: 100%; background: #faf9f4; }
 body {
-  min-height: 100svh;
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
   background: #faf9f4;
   color: var(--ink);
   font-family: var(--body);
 }
+body[data-route-signal-page="dashboard"] {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+#dashboard {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+#dashboard:has([data-synthesis][data-selected]) + .voyage { display: none; }
 button, a { font: inherit; }
 button { color: inherit; }
 a { color: inherit; text-underline-offset: 0.22em; }
@@ -169,6 +175,19 @@ a { color: inherit; text-underline-offset: 0.22em; }
   text-transform: uppercase;
 }
 .identity-actions a:first-child { border-color: var(--blue); background: var(--blue); color: var(--white); }
+.identity-actions .intro-link {
+  gap: 7px;
+  padding-inline: 8px;
+  color: var(--blue);
+  border-color: transparent;
+  background: none;
+  backdrop-filter: none;
+}
+.intro-link:is(:hover, :focus-visible) { text-decoration: underline; }
+@media (max-width: 380px) {
+  .scene-identity .identity-actions { gap: 5px; }
+  .scene-identity .identity-actions a { padding-inline: 7px; gap: 5px; }
+}
 
 .scene-controls {
   position: absolute;
@@ -340,20 +359,60 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .dashboard-preview article h2 { margin:7px 0 0; font:600 clamp(17px,1.45vw,22px)/1 var(--headline); letter-spacing:-.045em; }
 .dashboard-preview article p { max-width:480px; margin:8px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
 
-.field-map { position:absolute; z-index:55; left:clamp(22px,3.4vw,56px); bottom:18px; width:min(430px,38vw); height:166px; border:0; background:transparent; transition:opacity 320ms ease; }
-[data-phase="focusing"] .field-map, [data-phase="focused"] .field-map { background:transparent; }
-.field-map svg { position:absolute; inset:4px 12px 6px; width:calc(100% - 24px); height:calc(100% - 10px); }
-.field-map .field-map__compact-lines { display:none; }
-.field-map path { fill:none; stroke:var(--line); stroke-width:1; stroke-dasharray:2 3; vector-effect:non-scaling-stroke; }
-.field-map button { position:absolute; z-index:2; left:var(--mx); top:var(--my); width:62px; min-height:44px; padding:0; border:0; background:transparent; cursor:pointer; transform:translate(-50%,-50%); color:var(--muted); text-align:center; }
-.field-map button::before { content:""; position:absolute; z-index:-1; top:3px; left:50%; width:27px; height:27px; border:1px solid var(--line); border-radius:50%; background:rgba(250,249,244,.68); transform:translateX(-50%); }
-.field-map button span, .field-map button strong { display:block; }
-.field-map button span { height:33px; padding-top:12px; font:700 7px/1 var(--headline); }
-.field-map button strong { overflow:hidden; font:600 7.5px/1 var(--headline); letter-spacing:.03em; text-overflow:ellipsis; text-transform:uppercase; white-space:nowrap; }
-.field-map button:hover::before, .field-map button:focus-visible::before, .field-map button[aria-pressed="true"]::before { border-color:var(--blue); background:var(--blue); }
-.field-map button:hover span, .field-map button:focus-visible span, .field-map button[aria-pressed="true"] span { color:var(--white); }
-.field-map button:hover strong, .field-map button:focus-visible strong, .field-map button[aria-pressed="true"] strong { color:var(--blue); }
-.field-map .map-home::before { border-style:dashed; }
+.field-map {
+  position:absolute;
+  z-index:55;
+  left:clamp(22px,3.4vw,56px);
+  bottom:32px;
+  display:grid;
+  grid-template-columns:repeat(7,minmax(44px,1fr));
+  width:clamp(385px,38vw,510px);
+  color:var(--muted);
+}
+.field-map svg {
+  position:absolute;
+  inset:0 0 auto;
+  width:100%;
+  height:6px;
+  stroke:currentColor;
+  opacity:.34;
+  pointer-events:none;
+}
+.field-map button {
+  position:relative;
+  display:grid;
+  place-content:center;
+  gap:4px;
+  min-height:52px;
+  padding:4px 0 0;
+  border:0;
+  background:transparent;
+  color:inherit;
+  cursor:pointer;
+}
+.field-map button::before {
+  content:"";
+  position:absolute;
+  top:0;
+  left:16%;
+  width:68%;
+  height:2px;
+  background:currentColor;
+  transform:scaleX(0);
+  transition:transform .22s ease;
+}
+.field-map span { font:500 9px/1.2 var(--headline); letter-spacing:.08em; }
+.field-map strong { font:600 clamp(9px,.81vw,11px)/1.2 var(--headline); text-transform:uppercase; }
+.field-map button:is(:hover,:focus-visible,[aria-pressed="true"]) { color:var(--blue); }
+.field-map button:is(:hover,:focus-visible,[aria-pressed="true"])::before { transform:scaleX(1); }
+@media (max-width:1100px) {
+  .field-map { left:16px; bottom:16px; width:clamp(350px,46vw,480px); }
+}
+@media (max-width:760px) {
+  .field-map { bottom:24px; left:50%; width:clamp(308px,94vw,460px); transform:translateX(-50%); }
+  .field-map strong { font-size:clamp(7.5px,2.2vw,9px); }
+}
+
 .scene-readout { position:absolute; z-index:14; right:28px; bottom:20px; display:flex; gap:18px; margin:0; color:var(--quiet); font:500 7px/1 var(--headline); letter-spacing:.09em; transition:opacity 320ms ease; }
 
 [data-phase="focusing"] .scene-identity, [data-phase="focused"] .scene-identity { opacity:0; transform:translateX(-18px); }
@@ -518,7 +577,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .orbit-node--threads, .orbit-node--contact { grid-template-columns:1fr 62px; }
   .orbit-node .sculpture { width:60px; height:60px; }
   .node-label span { display:none; }
-  .field-map { width:min(390px,42vw); }
   .dashboard-preview { width:42vw; }
   .landing-copy { width:37vw; left:38px; }
   .landing-object { left:64%; }
@@ -561,12 +619,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .node-label small { font-size:6px; }.node-label strong { margin-top:5px; font-size:9px; }.node-label span { display:none; }
   .field-origin { width:48px; height:48px; }.field-origin b { font-size:14px; }.field-origin small { font-size:4px; }
   .dashboard-preview { display:none; }
-  .field-map { left:0; right:0; bottom:7px; width:auto; height:68px; display:grid; grid-template-columns:repeat(7,minmax(44px,1fr)); gap:0; padding:0; }
-  .field-map svg { display:none; }
-  .field-map button { position:relative; top:auto; left:auto; width:100%; min-width:0; min-height:46px; transform:none; }
-  .field-map button::before { top:1px; width:25px; height:25px; }
-  .field-map button span { height:30px; padding-top:10px; font-size:7px; }
-  .field-map button strong { font-size:6.5px; }
   .scene-readout { display:none; }
   .detail-close { top:12px; right:12px; }
   [data-phase="focusing"] .camera-window, [data-phase="focused"] .camera-window { opacity:.24; transform:translate(var(--focus-shift-x),var(--focus-shift-y)) scale(1.04); }
@@ -618,12 +670,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .orbit-node--threads, .orbit-node--contact { grid-template-columns:1fr 42px; }
   .orbit-node .sculpture { width:40px; height:40px; }
   .node-label strong { font-size:8px; }
-  .field-map { left:0; right:0; bottom:5px; width:auto; height:63px; display:grid; grid-template-columns:repeat(7,minmax(44px,1fr)); padding:0; }
-  .field-map svg { display:none; }
-  .field-map button { position:relative; top:auto; left:auto; width:100%; min-width:0; min-height:44px; transform:none; }
-  .field-map button::before { top:0; width:22px; height:22px; }
-  .field-map button span { height:26px; padding-top:8px; font-size:6px; }
-  .field-map button strong { font-size:7px; }
   .scene-readout { display:none; }
   .spatial-detail { overflow-y:auto; background:linear-gradient(90deg,rgba(250,249,244,.92),rgba(250,249,244,.42)); }
   .facet-detail.is-active, [data-active="true"].facet-detail { position:relative; min-height:520px; display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:16px; padding:30px 14px 78px; }
@@ -686,32 +732,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   }
   .orbit-node > *, [data-view="top"] .orbit-node > * { transform:none; }
   [data-phase="focusing"] .orbit-node.is-selected { transform:scale(1.06) !important; }
-  .field-map {
-    right:env(safe-area-inset-right);
-    bottom:0;
-    left:env(safe-area-inset-left);
-    height:calc(var(--map-rail-size) + env(safe-area-inset-bottom));
-    padding-bottom:env(safe-area-inset-bottom);
-    background:linear-gradient(180deg,rgba(250,249,244,0),rgba(250,249,244,.9) 24%,rgba(250,249,244,.96));
-    -webkit-backdrop-filter:blur(7px);
-    backdrop-filter:blur(7px);
-  }
-  .field-map .field-map__compact-lines {
-    inset:4px 0 calc(11px + env(safe-area-inset-bottom));
-    width:100%;
-    height:54px;
-    display:block;
-    pointer-events:none;
-  }
-  .field-map .field-map__compact-lines path { stroke:rgba(39,102,203,.42); stroke-width:1.15; stroke-dasharray:3 4; }
-  .field-map button { --map-y:8px; }
-  .field-map button:nth-of-type(2) { --map-y:0px; }
-  .field-map button:nth-of-type(3) { --map-y:10px; }
-  .field-map button:nth-of-type(4) { --map-y:0px; }
-  .field-map button:nth-of-type(5) { --map-y:10px; }
-  .field-map button:nth-of-type(6) { --map-y:2px; }
-  .field-map button::before { top:var(--map-y); }
-  .field-map button span { height:32px; padding-top:calc(var(--map-y) + 8px); }
   .spatial-detail { bottom:calc(var(--map-rail-size) + env(safe-area-inset-bottom)); overflow:hidden; }
   .facet-detail.is-active, [data-active="true"].facet-detail { height:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
   .detail-close {
@@ -915,44 +935,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .field-origin { width:42px; height:42px; }
   .field-origin b { font-size:13px; }
   .field-origin small { font-size:4px; }
-  .field-map {
-    right:env(safe-area-inset-right);
-    bottom:0;
-    left:env(safe-area-inset-left);
-    width:auto;
-    height:calc(var(--map-rail-size) + env(safe-area-inset-bottom));
-    display:block;
-    padding:0 0 env(safe-area-inset-bottom);
-    background:linear-gradient(180deg,rgba(250,249,244,0),rgba(250,249,244,.9) 24%,rgba(250,249,244,.97));
-    -webkit-backdrop-filter:blur(7px);
-    backdrop-filter:blur(7px);
-  }
-  .field-map svg:not(.field-map__compact-lines) {
-    inset:0 10px calc(3px + env(safe-area-inset-bottom));
-    width:calc(100% - 20px);
-    height:calc(100% - 3px - env(safe-area-inset-bottom));
-    display:block;
-  }
-  .field-map .field-map__compact-lines { display:none; }
-  .field-map button {
-    position:absolute;
-    top:var(--mobile-my,var(--my));
-    left:var(--mobile-mx,var(--mx));
-    width:54px;
-    min-width:44px;
-    min-height:44px;
-    transform:translate(-50%,-50%);
-  }
-  .field-map button:nth-of-type(1) { --mobile-mx:50%; --mobile-my:62%; }
-  .field-map button:nth-of-type(2) { --mobile-mx:8%; --mobile-my:62%; }
-  .field-map button:nth-of-type(3) { --mobile-mx:24%; --mobile-my:24%; }
-  .field-map button:nth-of-type(4) { --mobile-mx:42%; --mobile-my:18%; }
-  .field-map button:nth-of-type(5) { --mobile-mx:69%; --mobile-my:24%; }
-  .field-map button:nth-of-type(6) { --mobile-mx:88%; --mobile-my:62%; }
-  .field-map button:nth-of-type(7) { --mobile-mx:55%; --mobile-my:88%; }
-  .field-map button::before { top:0; width:24px; height:24px; }
-  .field-map button span { height:28px; padding-top:8px; font-size:6px; }
-  .field-map button strong { font-size:6px; }
   .spatial-detail { bottom:calc(var(--map-rail-size) + env(safe-area-inset-bottom)); }
 }
 
@@ -1136,38 +1118,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   }
   .node-label small { font-size:5px; }
   .node-label strong { font-size:7px; }
-  .field-map {
-    right:auto;
-    bottom:8px;
-    left:calc(12px + env(safe-area-inset-left));
-    width:min(240px,36vw);
-    height:104px;
-    display:block;
-    padding:0;
-    background:transparent;
-    transform:none;
-    -webkit-backdrop-filter:none;
-    backdrop-filter:none;
-  }
-  .field-map svg:not(.field-map__compact-lines) {
-    inset:4px 10px 6px;
-    width:calc(100% - 20px);
-    height:calc(100% - 10px);
-    display:block;
-  }
-  .field-map .field-map__compact-lines { display:none; }
-  .field-map button {
-    position:absolute;
-    top:var(--my);
-    left:var(--mx);
-    width:54px;
-    min-width:44px;
-    min-height:44px;
-    transform:translate(-50%,-50%);
-  }
-  .field-map button::before { top:0; width:24px; height:24px; }
-  .field-map button span { height:28px; padding-top:8px; font-size:6px; }
-  .field-map button strong { font-size:6px; }
 }
 
 @media (min-width: 768px) and (max-width: 1100px) and (min-height: 561px) {
@@ -1217,8 +1167,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
     opacity:0;
     transform:translate(var(--orbit-anchor-x),-50%) translate3d(0,0,60px) scale(2.2) !important;
   }
-  .field-map svg:not(.field-map__compact-lines) { display:block; }
-  .field-map .field-map__compact-lines { display:none; }
 }
 
 /* The mobile landing is a taller spatial canvas. Scrolling creates the room;
@@ -1277,34 +1225,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .orbit-node,
   [data-phase="focusing"] .orbit-node.is-selected,
   [data-phase="focused"] .orbit-node.is-selected { min-height:64px; }
-  .field-map {
-    right:auto;
-    bottom:12px;
-    left:50%;
-    width:min(calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),360px);
-    height:160px;
-    display:block;
-    padding:0;
-    overflow:visible;
-    background:transparent;
-    transform:translateX(-50%);
-    -webkit-backdrop-filter:none;
-    backdrop-filter:none;
-  }
-  .field-map svg:not(.field-map__compact-lines) {
-    inset:4px 10px 6px;
-    width:calc(100% - 20px);
-    height:calc(100% - 10px);
-    display:block;
-  }
-  .field-map .field-map__compact-lines { display:none; }
-  .field-map button:nth-of-type(1) { --mobile-mx:50%; --mobile-my:54%; }
-  .field-map button:nth-of-type(2) { --mobile-mx:13%; --mobile-my:68%; }
-  .field-map button:nth-of-type(3) { --mobile-mx:27%; --mobile-my:25%; }
-  .field-map button:nth-of-type(4) { --mobile-mx:44%; --mobile-my:17%; }
-  .field-map button:nth-of-type(5) { --mobile-mx:70%; --mobile-my:27%; }
-  .field-map button:nth-of-type(6) { --mobile-mx:87%; --mobile-my:68%; }
-  .field-map button:nth-of-type(7) { --mobile-mx:58%; --mobile-my:87%; }
   .spatial-detail { inset:0; bottom:var(--map-clearance); }
 }
 
@@ -1317,7 +1237,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
     width:min(100%,400px);
     height:410px;
   }
-  .field-map { bottom:8px; height:150px; }
   .orbit-node,
   [data-phase="focusing"] .orbit-node.is-selected,
   [data-phase="focused"] .orbit-node.is-selected {
@@ -1349,14 +1268,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
   [data-view="top"] .camera-rig {
     width:min(61vw,370px);
     height:390px;
-  }
-  .field-map {
-    right:auto;
-    bottom:18px;
-    left:calc(12px + env(safe-area-inset-left));
-    width:min(240px,44vw);
-    height:108px;
-    transform:none;
   }
   .spatial-detail { bottom:var(--map-clearance); }
   .orbit-node,
@@ -1528,18 +1439,8 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .camera-rig { width:min(70vw,840px); }
   .orbit-node { min-height:76px; }
   .node-label span { display:none; }
-  .field-map {
-    bottom:8px;
-    left:36px;
-    width:340px;
-    height:120px;
-  }
-  .field-map button { width:56px; }
 }
 
-@media (min-width:768px) and (max-width:1100px) and (min-height:561px) {
-  .field-map { left:22px; width:min(320px,42vw); height:148px; }
-}
 
 /* Fling experiment: a structural trajectory, not a literal space effect. */
 .scene-controls [data-orbit-reset] { min-width:92px; }
@@ -2115,9 +2016,6 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .scene-controls [data-orbit-reset] { font-size:10px; }
 .view-toggle small { font-size:9px; }
 .view-toggle strong { font-size:11px; }
-.field-map button { width:66px; min-height:48px; }
-.field-map button span { font-size:9px; }
-.field-map button strong { font-size:9px; line-height:1.2; }
 .scene-readout { font-size:9px; }
 
 /* The copy and orbit have separate lanes on the spacious desktop canvas. */
@@ -2142,6 +2040,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .facet-flight-controls p span { font-size:10px; }
 
 @media (min-width:1101px) and (min-height:801px) {
+  .scene-identity h1 { font-size:clamp(48px, 4.78vw, 78px); }
   [data-phase] .facet-detail {
     --orbit-center:calc(50% - 42px);
     --orbit-radius:min(22vh, 240px, calc(50vh - 236px));
@@ -2198,20 +2097,17 @@ a { color: inherit; text-underline-offset: 0.22em; }
   .orbit-node .node-label { width:120px; }
   .node-label small { font-size:9px; }
   .node-label strong { font-size:11px; }
-  .field-map button { width:66px; min-height:48px; }
-  .field-map button span { font-size:9px; }
-  .field-map button strong { font-size:9px; }
 }
 
 /* Small and short viewports need reading space for the explanations. Keep
    the moving orbital object, then present its focus points as simple rows. */
 @media (max-width:1100px), (max-height:800px) {
-  body { display:block; min-height:100svh; overflow-x:hidden; overflow-y:auto; }
+  #dashboard { display:block; }
   .orbital-landing { height:950px; min-height:950px; }
   .orbital-landing[data-phase="focusing"],
   .orbital-landing[data-phase="focused"],
   .orbital-landing[data-phase="transferring"] { height:auto; min-height:0; }
-  .spatial-detail { position:relative; inset:auto; overflow:visible; padding-bottom:202px; }
+  .spatial-detail { position:relative; inset:auto; overflow:visible; padding-bottom:102px; }
   .facet-detail.is-active,
   [data-active="true"].facet-detail {
     position:relative;
@@ -2314,8 +2210,18 @@ a { color: inherit; text-underline-offset: 0.22em; }
   }
 }
 
+@media (min-width:1101px) and (max-height:800px) {
+  .orbital-landing { height:calc(100svh - 64px); min-height:0; }
+  .scene-identity { top:clamp(26px, 6vh, 50px); }
+  .scene-identity h1 { font-size:clamp(44px, min(4.78vw, 8.6vh), 66px); }
+  .camera-window { top:4%; bottom:15%; }
+  .camera-rig, [data-view="top"] .camera-rig { max-width:860px; }
+}
+@media (min-width:1101px) and (max-height:679px) {
+  .orbital-landing { height:706px; }
+}
 @media (max-width:767px) {
-  .orbital-landing { height:1100px; min-height:1100px; }
+  .orbital-landing { height:992px; min-height:992px; }
   .facet-detail.is-active,
   [data-active="true"].facet-detail { padding-inline:18px; }
   .focus-satellites { grid-template-columns:1fr; gap:20px; }

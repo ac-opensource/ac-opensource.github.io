@@ -266,6 +266,7 @@
     previous = 0;
     sampleStart = 0;
     sampleFrames = 0;
+    nova.toggleAttribute('data-paused', paused);
     field.dataset.animationState = canRun() ? 'flowing' : 'paused';
     if (canRun()) frame = requestAnimationFrame(tick);
   };

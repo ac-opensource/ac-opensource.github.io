@@ -5,6 +5,7 @@ module.exports = Object.freeze({
     "index.html",
     "about.html",
     "work.html",
+    "intro.html",
     "contact.html",
     "signals.html",
     "resume.html",

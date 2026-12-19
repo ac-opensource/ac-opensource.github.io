@@ -6,7 +6,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const pause = document.querySelector("[data-aurora-pause]");
   let paused = false;
-  let width = 0, height = 0, frame = 0, last = 0, time = 0;
+  let width = 0, height = 0, frame = 0, last = 0, time = 0, travel = 0;
   const curtain = document.createElement("canvas");
   const light = curtain.getContext("2d");
   if (!light) return;
@@ -59,15 +59,17 @@
     for (let layer = 0; layer < 2; layer += 1) {
       const depth = 1 - layer * .22;
       const phase = layer * 2.7;
+      const drift = time * .055 + travel * (layer ? .7 : 1.65);
+      const lift = travel * (layer ? .095 : .26);
+      const shear = width * travel * (layer ? .016 : -.042);
       const samples = Math.ceil(width / .75);
       for (let i = 0; i <= samples; i += 1) {
         const u = rays.u[i];
-        const drift = time * .055;
         const coarse = fbm(u * 7 + phase - drift);
         const fold = u * (12 + layer * 2.7) + phase + drift + (coarse - .5) * 3.2;
         const billow = Math.sin(u * 6 + phase - drift) + (coarse - .5) * .38;
         const x = width * (u + .025 * depth * Math.sin(fold));
-        const y = height * (.69 + layer * .13 + .085 * billow + .028 * Math.cos(fold) + .012 * (fbm(u * 28 + phase - drift) - .5));
+        const y = height * (.69 + layer * .13 + .085 * billow + .028 * Math.cos(fold) + .012 * (fbm(u * 28 + phase - drift) - .5) - lift);
         const fine = fbm(u * 185 + phase + drift * .6);
         const ridge = 1 - Math.abs(fine * 2 - 1);
         const ray = .22 + .78 * Math.pow(ridge, 5);
@@ -75,7 +77,7 @@
         const envelope = rays.envelope[i];
         const density = envelope * depth * (.18 + .36 * ray) * (.3 + .9 * coarse);
         const strength = 1 - Math.exp(-density);
-        const lean = rays.layers[layer].lean[i];
+        const lean = rays.layers[layer].lean[i] + shear;
         const fringe = rays.layers[layer].fringe[i];
         const gradient = light.createLinearGradient(x + lean, y - length, x, y + fringe);
         gradient.addColorStop(0, "rgba(91,48,171,0)");
@@ -107,13 +109,22 @@
     ctx.globalCompositeOperation = "source-over";
     for (let i = 0; i < 560; i += 1) {
       const x = stars[i * 2];
-      const y = stars[i * 2 + 1];
+      const y = stars[i * 2 + 1] - travel * (.025 + (i % 5) * .014);
       ctx.fillStyle = `rgba(207,239,236,${.13 + (i % 5) * .08})`;
-      ctx.fillRect(x * width, y * height, i % 5 === 0 ? 1.4 : .8, .8);
+      ctx.fillRect(x * width, (y < 0 ? y + 1 : y) * height, i % 5 === 0 ? 1.4 : .8, .8);
     }
   }
   function tick(now) {
-    if (now - last >= 50) { time += Math.min((now - last) / 1000, .1); last = now; draw(); }
+    if (now - last >= 50) {
+      const dt = Math.min((now - last) / 1000, .1);
+      const page = document.scrollingElement;
+      const range = page ? page.scrollHeight - page.clientHeight : 0;
+      const progress = range > 0 ? Math.min(1, Math.max(0, page.scrollTop / range)) : 0;
+      travel += (progress - travel) * (1 - Math.exp(-dt * 8));
+      time += dt;
+      last = now;
+      draw();
+    }
     frame = requestAnimationFrame(tick);
   }
   function sync() {

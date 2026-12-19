@@ -92,6 +92,21 @@ async function main() {
     assert.deepEqual(errors, []);
     await page.close();
 
+    const fallback = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    await fallback.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        return type.startsWith("webgl") ? null : getContext.call(this, type, ...args);
+      };
+    });
+    await fallback.goto(`${baseUrl}/about.html`);
+    await fallback.locator('[data-tree-material="butterfly-still"]').waitFor();
+    assert.equal(await fallback.locator("button[data-node-id]").count(), 31);
+    assert.equal(await fallback.locator("button[data-band-trigger]").count(), 8);
+    await fallback.locator('[data-tree-projection="top"]').click();
+    await fallback.locator('[data-tree-projection="top"][aria-pressed="true"]').waitFor();
+    await fallback.close();
+
     const resume = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
     const requests = [];
     resume.on("request", (request) => requests.push(new URL(request.url()).pathname));

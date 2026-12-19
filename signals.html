@@ -33,7 +33,9 @@
   <link href="/assets/css/universe-perspective-navigation.css?v=20261111-spatial6" rel="stylesheet" data-universe-perspective-styles>
   <script src="/assets/js/about-butterfly-field.js?v=20261212-navigation1" defer></script>
   <script src="/assets/js/universe-solid-field.js?v=20261006-identity1" defer></script>
-  <script src="/assets/js/universe-theme-transition.js?v=20261111-speed1"></script>
+  <script src="/assets/js/universe-theme-transition.js?v=20261219-orbit3"></script>
+  <link href="/assets/css/instrument-scroll.css?v=20261219-journey1" rel="stylesheet">
+  <script src="/assets/js/instrument-scroll.js?v=20261219-journey1" defer></script>
 </head>
 <body data-universe-region="signals">
   <a class="skip-link" href="#signal-registry">Skip to Signals registry</a>
@@ -63,6 +65,44 @@
         <p class="signals-hero__lede"><strong>Feedback belongs to the person who gave it.</strong> This page shows only quotes they explicitly chose to make public and Andrew approved. Private, pending, rejected, and unmoderated words never appear here.</p>
         <a class="signals-action signals-action--primary" href="/contact.html?intent=public&amp;target=portfolio">Propose a portfolio quote for review <span aria-hidden="true">→</span></a>
       </div>
+      <svg class="signals-receiver" viewBox="0 0 360 232" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+        <defs>
+          <linearGradient id="dish-shell" x1="0" y1="0" x2=".86" y2=".45">
+            <stop stop-color="#cadbf1"/><stop offset=".46" stop-color="#fafcfe"/><stop offset="1" stop-color="#90acd3"/>
+          </linearGradient>
+          <linearGradient id="dish-face" x1=".4" y1="0" x2=".5" y2="1">
+            <stop stop-color="#859fca"/><stop offset="1" stop-color="#f1f6fb"/>
+          </linearGradient>
+        </defs>
+        <g stroke-opacity=".25">
+          <path d="M8 208H352M180 16V224" stroke-dasharray="2 6"/>
+          <ellipse cx="180" cy="209" rx="127" ry="18"/>
+          <ellipse cx="180" cy="209" rx="94" ry="12" stroke-dasharray="2 4"/>
+          <path d="M38 158a142 142 0 0 1 284 0" stroke-dasharray="1 5" stroke-width="6"/>
+        </g>
+        <g stroke="#4e7095">
+          <path d="M126 208 175 151h10l49 57h-16l-38-43-38 43Z" fill="url(#dish-shell)"/>
+          <path d="M144 193h72M158 177l58 31M202 177l-58 31M172 162h16l6 46h-28Z"/>
+          <path d="M124 204h112l5 6H119Z" fill="#ccd9e7"/>
+        </g>
+        <g class="signals-receiver__dish">
+          <g class="signals-receiver__waves" stroke-width="1.65" stroke-linecap="round">
+            <path d="M163 29Q180 19 197 29"/>
+            <path d="M149 20Q180 2 211 20" opacity=".65"/>
+            <path d="M136 11Q180 -13 224 11" opacity=".35"/>
+          </g>
+          <path d="M77 93Q180 222 283 93Z" fill="url(#dish-shell)" stroke="#5e7fa9"/>
+          <path d="M88 104Q180 187 272 104M102 116Q180 160 258 116M118 102Q180 214 242 102M145 107Q180 210 215 107M166 110Q180 206 194 110M180 111v46" stroke="#47689d" opacity=".62"/>
+          <ellipse cx="180" cy="93" rx="103" ry="24" fill="url(#dish-face)"/>
+          <ellipse cx="180" cy="93" rx="73" ry="16" stroke-opacity=".45"/>
+          <ellipse cx="180" cy="93" rx="41" ry="9" stroke-opacity=".45"/>
+          <path d="M79 93H281M180 70v45" stroke-dasharray="3 3" stroke-opacity=".55"/>
+          <path d="M89 100 180 39 271 100M141 115 180 39 219 115M180 39V73" stroke-width="1.6"/>
+          <circle cx="180" cy="39" r="5" fill="currentColor"/>
+          <circle cx="180" cy="157" r="11" fill="#faf9f4"/>
+          <circle cx="180" cy="157" r="5" fill="currentColor"/>
+        </g>
+      </svg>
       <aside class="signals-hero__telemetry" aria-label="Registry telemetry">
         <p class="signals-kicker">[REGISTRY STATUS]</p>
         <p class="signals-hero__total"><strong data-registry-total>0</strong><span>public records</span></p>

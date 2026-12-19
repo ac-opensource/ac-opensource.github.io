@@ -141,6 +141,7 @@
   let treeScene = null;
   let butterflyRenderer;
   let butterflyCanvas;
+  let butterflyStill;
   let popupReturnTarget = null;
   let rootMarkerElement = null;
   let evidenceBackdropElement = null;
@@ -1176,97 +1177,6 @@
     return trigger;
   }
 
-  function pathParticles(path, count, radius, size, alpha, seed) {
-    const random = randomFromSeed(hashSeed(seed));
-    return Array.from({ length: count }, () => {
-      const progress = random() * (path.points.length - 1);
-      const index = Math.min(path.points.length - 2, Math.floor(progress));
-      const center = lerpPoint(path.points[index], path.points[index + 1], progress - index);
-      const angle = random() * Math.PI * 2;
-      // Retain the original branches, tapering their clouds toward the tips.
-      const taper = 1.16 - (progress / (path.points.length - 1)) * 0.48;
-      const radial = radius * taper * Math.sqrt(random());
-      const layerRoll = random();
-      const layer = layerRoll < 0.14 ? "shadow" : layerRoll < 0.3 ? "haze" : layerRoll > 0.88 ? "rim" : "body";
-      const layerSize = layer === "haze" ? 1.4 : layer === "shadow" ? 1.18 : 1;
-      const layerAlpha = layer === "haze" ? 0.42 : layer === "rim" ? 0.7 : layer === "shadow" ? 1.08 : 1;
-      return {
-        x: center.x + Math.cos(angle) * radial,
-        y: center.y + Math.sin(angle) * radial * (0.52 + random() * 0.5),
-        z: center.z + (random() - 0.5) * radius * 2.8,
-        size: size * (0.48 + random() * 1.25) * layerSize,
-        alpha: alpha * (0.45 + random() * 0.68) * layerAlpha,
-        aspect: 0.58 + random() * 1.08,
-        rotation: random() * Math.PI,
-        variant: Math.floor(random() * 5),
-        layer,
-        color: path.color
-      };
-    });
-  }
-
-  // Bipolar shells occupy real XYZ space: broad hollow lobes, curled ribs,
-  // inner blue gas, and a luminous waist. Reuse the original soft cloud sprites.
-  function butterflyCloudParticles() {
-    const random = randomFromSeed(hashSeed("butterfly-nebula-v1"));
-    const particles = [];
-    for (const side of [-1, 1]) {
-      for (let index = 0; index < 2300; index += 1) {
-        const t = Math.pow(random(), 0.8);
-        const angle = random() * Math.PI * 2;
-        const rib = Math.sin(angle * 7 + t * 8) * 0.16 + Math.sin(angle * 13 - t * 12) * 0.07;
-        const flare = Math.pow(Math.sin(t * Math.PI * 0.68), 0.85) * 4.8;
-        const shell = random() > 0.22;
-        const radius = flare * (shell ? 0.87 + random() * 0.18 + rib : Math.sqrt(random()) * 0.8);
-        const along = side * t * (side > 0 ? 11.7 : 10.7) * (1 + Math.sin(angle * 3 + side * 2) * t * 0.09);
-        const across = Math.cos(angle + t * 0.32) * radius;
-        const depth = Math.sin(angle + t * 0.32) * radius;
-        const warm = shell && Math.sin(angle * 3 + t * 8) > -0.3;
-        const color = warm ? (index % 3 ? "#eaa66e" : "#c65a48") : index % 3 ? "#7ca9e0" : "#aa97e5";
-        const taper = Math.min(1, (1 - t) * (3.6 + Math.sin(angle * 3 + side) * 1.3));
-        particles.push({
-          x: along * 0.88 - across * 0.48,
-          y: 0.6 + along * 0.48 + across * 0.88,
-          z: depth + side * Math.sin(t * 3) * 0.8,
-          size: (shell ? 0.21 : 0.29) * (0.6 + random() * 0.9),
-          alpha: (shell ? 0.09 : 0.038) * (0.5 + random() * 0.6) * taper,
-          aspect: 0.65 + random() * 0.7,
-          rotation: angle + t,
-          variant: Math.floor(random() * 5),
-          layer: !shell ? "haze" : index % 11 === 0 ? "shadow" : index % 5 === 0 ? "rim" : "body",
-          color
-        });
-      }
-    }
-    // Narrow, continuous filaments give the broad gas a second scale of detail.
-    // Each filament curls around a lobe in XYZ rather than drawing screen lines.
-    for (const side of [-1, 1]) {
-      for (let ribIndex = 0; ribIndex < 18; ribIndex += 1) {
-        const phase = random() * Math.PI * 2;
-        const extent = 0.68 + random() * 0.28;
-        for (let step = 0; step < 72; step += 1) {
-          const t = 0.06 + step / 72 * extent;
-          const angle = phase + t * 0.7 + Math.sin(t * 11 + phase) * 0.09;
-          const flare = Math.pow(Math.sin(t * Math.PI * 0.68), 0.85) * 4.8;
-          const radius = flare * (0.94 + Math.sin(angle * 7 + t * 8) * 0.16 + Math.sin(angle * 13 - t * 12) * 0.07);
-          const along = side * t * (side > 0 ? 11.7 : 10.7) * (1 + Math.sin(angle * 3 + side * 2) * t * 0.09);
-          const across = Math.cos(angle + t * 0.32) * radius;
-          const depth = Math.sin(angle + t * 0.32) * radius;
-          particles.push({x:along*.88-across*.48,y:.6+along*.48+across*.88,z:depth+side*Math.sin(t*3)*.8,
-            size:.055+random()*.025,alpha:.11*Math.sin(step/72*Math.PI),aspect:.55,rotation:angle+t,
-            variant:ribIndex%5,layer:"rim",color:ribIndex%3 ? "#91bddd" : "#e4b484"});
-        }
-      }
-    }
-    for (let index = 0; index < 90; index += 1) {
-      const angle = random() * Math.PI * 2;
-      const radius = Math.sqrt(random()) * 0.7;
-      particles.push({x:Math.cos(angle)*radius,y:0.6+Math.sin(angle)*radius,z:(random()-.5)*1.1,
-        size:0.1+random()*.12,alpha:.09,aspect:1,rotation:angle,variant:index%5,layer:"rim",color:"#dce8ff"});
-    }
-    return particles;
-  }
-
   function buildTreeGeometry(visibleBands) {
     const rootPoint = { x: 0, y: 0, z: 0 };
     const engineeringJunction = { x: -1.5, y: -1.2, z: .5 };
@@ -1345,8 +1255,6 @@
       addPath("filament", `edge:${edge.id}`, curveBetween(source, target, 0.12, 0.34, 18), active ? "#d5e9ff" : "#6c8fb5", active ? 0.018 : 0.008, active ? 0.62 : 0.045, edge.maturity);
     }));
 
-    const cloudParticles = butterflyCloudParticles();
-
     const random = randomFromSeed(hashSeed(`stars:${state.scan}`));
     const stars = Array.from({ length: 260 }, (_, index) => ({
       x: (random() - 0.5) * 10.8,
@@ -1357,7 +1265,7 @@
       color: index % 13 === 0 ? "#c8ddff" : index % 19 === 0 ? "#fff0d3" : "#edf6ff"
     }));
 
-    return { paths, cloudParticles, stars, controlPoints };
+    return { paths, stars, controlPoints };
   }
 
   function rotateWithCamera(point, yaw, pitch, roll) {
@@ -1408,75 +1316,6 @@
       scale: perspective,
       visible: cameraDistance - rotated.z > 1.2
     };
-  }
-
-  const cloudSprites = new Map();
-
-  function hexChannels(color) {
-    const normalized = color.replace("#", "");
-    return {
-      red: Number.parseInt(normalized.slice(0, 2), 16),
-      green: Number.parseInt(normalized.slice(2, 4), 16),
-      blue: Number.parseInt(normalized.slice(4, 6), 16)
-    };
-  }
-
-  function cloudSprite(color, variant, layer) {
-    const key = `${color}:${variant}:${layer}`;
-    if (cloudSprites.has(key)) return cloudSprites.get(key);
-    const sprite = document.createElement("canvas");
-    sprite.width = 128;
-    sprite.height = 128;
-    const context = sprite.getContext("2d");
-    const random = randomFromSeed(hashSeed(key));
-    const source = hexChannels(color);
-    const channels = layer === "shadow"
-      ? { red: 2, green: 8, blue: 23 }
-      : layer === "rim"
-        ? {
-            red: Math.round(lerp(source.red, 235, 0.34)),
-            green: Math.round(lerp(source.green, 246, 0.34)),
-            blue: Math.round(lerp(source.blue, 255, 0.34))
-          }
-        : source;
-    const lobeCount = layer === "haze" ? 6 : 9;
-
-    for (let index = 0; index < lobeCount; index += 1) {
-      const x = 64 + (random() - 0.5) * 44;
-      const y = 64 + (random() - 0.5) * 42;
-      const radius = 20 + random() * 29;
-      const stretch = 0.54 + random() * 0.86;
-      const gradient = context.createRadialGradient(0, 0, 1, 0, 0, radius);
-      const centerAlpha = layer === "shadow" ? 0.62 : layer === "haze" ? 0.28 : layer === "rim" ? 0.68 : 0.55;
-      gradient.addColorStop(0, `rgba(${channels.red}, ${channels.green}, ${channels.blue}, ${centerAlpha})`);
-      gradient.addColorStop(0.34, `rgba(${channels.red}, ${channels.green}, ${channels.blue}, ${centerAlpha * 0.7})`);
-      gradient.addColorStop(0.72, `rgba(${channels.red}, ${channels.green}, ${channels.blue}, ${centerAlpha * 0.18})`);
-      gradient.addColorStop(1, `rgba(${channels.red}, ${channels.green}, ${channels.blue}, 0)`);
-      context.save();
-      context.translate(x, y);
-      context.rotate((random() - 0.5) * 1.7);
-      context.scale(stretch, 1);
-      context.fillStyle = gradient;
-      context.beginPath();
-      context.arc(0, 0, radius, 0, Math.PI * 2);
-      context.fill();
-      context.restore();
-    }
-
-    context.globalCompositeOperation = "destination-out";
-    for (let index = 0; index < 3; index += 1) {
-      const x = 64 + (random() - 0.5) * 54;
-      const y = 64 + (random() - 0.5) * 54;
-      const radius = 8 + random() * 19;
-      const tear = context.createRadialGradient(x, y, 0, x, y, radius);
-      tear.addColorStop(0, `rgba(0, 0, 0, ${0.13 + random() * 0.2})`);
-      tear.addColorStop(1, "rgba(0, 0, 0, 0)");
-      context.fillStyle = tear;
-      context.fillRect(0, 0, 128, 128);
-    }
-    context.globalCompositeOperation = "source-over";
-    cloudSprites.set(key, sprite);
-    return sprite;
   }
 
   function sizeTreeCanvasSurface(canvas, viewport) {
@@ -1683,21 +1522,32 @@
     }
     const axes = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }]
       .flatMap((axis) => { const rotated = rotateTreePoint(axis); return [rotated.x, rotated.y, rotated.z]; });
+    const centerX = canvasOffsetX + sceneWidth * .5;
+    const centerY = canvasOffsetY + sceneOriginY;
+    const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
     const butterflyReady = butterflyRenderer?.draw({
-      width, height,centerX:canvasOffsetX+sceneWidth*.5,centerY:canvasOffsetY+sceneOriginY,
-      baseScale:Math.min(sceneWidth/8.6,sceneHeight/18.5)*state.zoom*1.25,axes,
-      lightTheme:document.documentElement.dataset.aboutTheme === "light"
+      width, height, centerX, centerY, baseScale: baseScale * 1.25, axes,
+      lightTheme: document.documentElement.dataset.aboutTheme === "light"
     });
-    if (butterflyReady) context.drawImage(butterflyCanvas,0,0,width,height);
-    root.dataset.treeMaterial = butterflyReady ? "butterfly-raymarched-volume" : "procedural";
+    if (butterflyReady) {
+      context.drawImage(butterflyCanvas, 0, 0, width, height);
+      root.dataset.treeMaterial = "butterfly-raymarched-volume";
+    } else {
+      if (!butterflyStill) {
+        butterflyStill = new Image();
+        butterflyStill.onload = drawTreeScene;
+        butterflyStill.src = "/assets/images/about/butterfly-default.webp";
+      }
+      if (butterflyStill.complete && butterflyStill.naturalWidth) {
+        const side = baseScale * 1.25 * 48;
+        context.drawImage(butterflyStill, centerX - side / 2, centerY - side / 2, side, side);
+        root.dataset.treeMaterial = "butterfly-still";
+      }
+    }
     const drawables = [];
     geometry.stars.forEach((star) => {
       const projected = projectCanvasPoint(star);
       if (projected.visible) drawables.push({ type: "star", projected, star, depth: projected.depth - 8 });
-    });
-    (butterflyReady ? [] : geometry.cloudParticles).forEach((particle) => {
-      const projected = projectCanvasPoint(particle);
-      if (projected.visible) drawables.push({ type: "cloud", projected, particle, depth: projected.depth });
     });
     geometry.paths.forEach((path) => {
       for (let index = 0; index < path.points.length - 1; index += 1) {
@@ -1727,21 +1577,8 @@
         context.beginPath();
         context.arc(drawable.projected.x, drawable.projected.y, radius, 0, Math.PI * 2);
         context.fill();
-      } else if (drawable.type === "cloud") {
-        const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
-        const size = clamp(drawable.particle.size * baseScale * drawable.projected.scale * 3.8, 6, 108);
-        context.globalAlpha = Math.min(1, drawable.particle.alpha * 1.18);
-        context.globalCompositeOperation = drawable.particle.layer === "rim" ? "screen" : "source-over";
-        context.save();
-        context.translate(drawable.projected.x, drawable.projected.y);
-        context.rotate(drawable.particle.rotation);
-        context.scale(drawable.particle.aspect, 1);
-        context.drawImage(cloudSprite(drawable.particle.color, drawable.particle.variant, drawable.particle.layer), -size / 2, -size / 2, size, size);
-        context.restore();
-        context.globalCompositeOperation = "source-over";
       } else {
         const { path, first, last } = drawable;
-        const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
         context.globalAlpha = path.kind === "filament" ? path.alpha * 0.5 : path.alpha * 0.015;
         context.strokeStyle = path.color;
         context.lineWidth = clamp(path.width * baseScale * ((first.scale + last.scale) / 2) * 0.58, 0.35, path.kind === "trunk" ? 2.8 : path.kind === "limb" ? 1.9 : 1.05);

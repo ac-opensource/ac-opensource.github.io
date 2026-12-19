@@ -3,8 +3,6 @@
 
   // Logs choreography. On a direct visit the galaxy forms: the disk spins up
   // from its core, the nucleus ignites, and entries light up along the arms.
-  // Below the hero the archive reveals as it scrolls into view. Content that
-  // has already painted is never hidden and replayed.
   const root = document.documentElement;
   const hero = document.querySelector(".galaxy-hero");
   const field = document.getElementById("galaxy-field");
@@ -15,6 +13,7 @@
   const forced = matchMedia("(forced-colors: active)");
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
   const allowed = () => !reduced.matches && !forced.matches;
+  const paused = () => document.getElementById("galaxy-motion")?.getAttribute("aria-pressed") === "true";
   if (!allowed() || typeof Element.prototype.animate !== "function") return;
 
   const ease = "cubic-bezier(.16,1,.3,1)";
@@ -88,84 +87,10 @@
     readiness.observe(field, { attributes: true, attributeFilter: ["data-ready"] });
   }
 
-  // ---------- Archive reveals ----------
-  const scopes = [];
-
-  const splitWords = (heading) => {
-    if (!heading || heading.dataset.lmSplit) return;
-    heading.dataset.lmSplit = "true";
-    let index = 0;
-    const walk = (node) => {
-      Array.from(node.childNodes).forEach((child) => {
-        if (child.nodeType === Node.ELEMENT_NODE) {
-          walk(child);
-          return;
-        }
-        if (child.nodeType !== Node.TEXT_NODE || !child.textContent.trim()) return;
-        const fragment = document.createDocumentFragment();
-        child.textContent.split(/(\s+)/).forEach((part) => {
-          if (!part) return;
-          if (!part.trim()) {
-            fragment.append(part);
-            return;
-          }
-          const word = document.createElement("span");
-          const inner = document.createElement("span");
-          word.className = "lm-word";
-          inner.className = "lm-word__inner";
-          inner.textContent = part;
-          inner.style.setProperty("--lm-i", String(index));
-          index += 1;
-          word.append(inner);
-          fragment.append(word);
-        });
-        child.replaceWith(fragment);
-      });
-    };
-    walk(heading);
-  };
-
-  const steps = (container, selector) => {
-    Array.from(container.querySelectorAll(selector)).forEach((element, index) => {
-      element.dataset.lmStep = "";
-      element.style.setProperty("--lm-i", String(index));
-    });
-  };
-
-  const register = (element, kind) => {
-    if (!element) return;
-    element.dataset.lmScope = kind;
-    scopes.push(element);
-  };
-
-  const indexHead = archive.querySelector(".galaxy-index__header");
-  if (indexHead) {
-    splitWords(indexHead.querySelector("h2"));
-    steps(indexHead, ":scope > p");
-    register(indexHead, "head");
-  }
-  archive.querySelectorAll(".galaxy-group__header").forEach((header) => register(header, "rise"));
-  archive.querySelectorAll(".galaxy-feature").forEach((card) => {
-    steps(card, ".galaxy-feature__meta, .galaxy-feature__title, .galaxy-feature__summary");
-    register(card, "card");
-  });
-  archive.querySelectorAll(".galaxy-list > article").forEach((entry) => {
-    steps(entry, ".galaxy-entry__body > *");
-    register(entry, "entry");
-  });
-  const status = document.getElementById("infinite-status")?.parentElement;
-  if (status && archive.contains(status)) register(status, "rise");
-
   const onScreen = (element) => {
     const bounds = element.getBoundingClientRect();
     return bounds.bottom > 0 && bounds.top < innerHeight;
   };
-
-  scopes.forEach((element) => {
-    if (!onScreen(element)) return;
-    element.classList.add("lm-instant", "lm-in");
-    requestAnimationFrame(() => requestAnimationFrame(() => element.classList.remove("lm-instant")));
-  });
 
   const progress = document.createElement("span");
   progress.className = "lm-progress";
@@ -173,25 +98,115 @@
   document.getElementById("site-topbar")?.append(progress);
   root.dataset.logsMotion = "on";
 
-  const revealObserver = new IntersectionObserver((entries) => {
-    entries
-      .filter((entry) => entry.isIntersecting)
-      .sort((first, second) => (first.boundingClientRect.top - second.boundingClientRect.top)
-        || (first.boundingClientRect.left - second.boundingClientRect.left))
-      .forEach((entry, order) => {
-        revealObserver.unobserve(entry.target);
-        entry.target.style.setProperty("--lm-delay", `${Math.min(order, 5) * 110}ms`);
-        entry.target.classList.add("lm-in");
+  const stream = archive.querySelector(".lm-stream");
+  const cue = hero.querySelector(".galaxy-hero__index-link i");
+  const motion = document.getElementById("galaxy-motion");
+  if (stream && cue && motion) {
+    const paths = [...stream.querySelectorAll("path")];
+    const stars = stream.querySelector("g");
+    const cursor = stream.querySelector("i");
+    const heading = archive.querySelector(".galaxy-index__header");
+    let bend = 0, end = 0, lengths = [], lastPhase;
+    let stops = [], frame, dirty = true;
+    const clamp = value => Math.min(1, Math.max(0, value));
+
+    function measure() {
+      dirty = false;
+      const origin = stream.getBoundingClientRect();
+      const marker = cue.getBoundingClientRect();
+      const x = marker.left - origin.left;
+      const y = marker.top - origin.top;
+      bend = heading.getBoundingClientRect().top - origin.top;
+      const nodes = new Map([...field.querySelectorAll(".galaxy-node")].map(node => [node.dataset.slug, node]));
+      stops = [...archive.querySelectorAll(".galaxy-entry:not([hidden])")].map(entry => {
+        const bounds = entry.getBoundingClientRect();
+        return { entry, node: nodes.get(entry.dataset.slug), top: bounds.top - origin.top, bottom: bounds.bottom - origin.top };
       });
-  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.05 });
-  scopes.filter((element) => !element.classList.contains("lm-in")).forEach((element) => revealObserver.observe(element));
+      end = stops.at(-1)?.bottom ?? bend;
+      stream.style.height = `${end}px`;
+      stream.style.setProperty("--bend", `${bend}px`);
+      if (!stops.length) return;
+
+      // Unwind the four arms into the reading order of the visible archive.
+      lengths = paths.map((path, index) => {
+        const shelf = bend * [.47, .21, .62, .34][index];
+        path.setAttribute("d", `M${x} ${y} C${x + 64} ${y} ${x + 62} ${shelf} ${x - 28} ${shelf} S0 ${bend * .16} 0 ${bend}`);
+        return path.getTotalLength();
+      });
+      lastPhase = null;
+      stars.replaceChildren(...stops.map(stop => {
+        const { entry, node } = stop;
+        stop.arm = Number(node?.dataset.arm) || 0;
+        const minutes = Number(node?.dataset.readingMinutes) || 4;
+        const star = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        stop.star = star;
+        star.setAttribute("r", Math.min(2.3, .7 + minutes * .14));
+        star.style.setProperty("--tone", entry.style.getPropertyValue("--entry-color") || "var(--blue)");
+        entry.style.setProperty("--star-size", `${Math.min(9, 4 + minutes * .5)}px`);
+        return star;
+      }));
+    }
+
+    function trace() {
+      frame = 0;
+      if (stream.hidden) return;
+      if (dirty) measure();
+      if (!stops.length) return;
+      const top = stream.getBoundingClientRect().top;
+      if (top > innerHeight + 48 || top + end < 0) return;
+      const readingLine = innerHeight * .42 - top;
+      const remaining = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY);
+      const finish = clamp(1 - remaining / innerHeight);
+      const last = stops.at(-1);
+      const lastCenter = (last.top + last.bottom) / 2;
+      const position = Math.min(end, readingLine + Math.max(0, lastCenter - readingLine - remaining) * finish * finish);
+      const t = clamp(1 + (position - bend) / (innerHeight * .46));
+      const phase = t * t * (3 - 2 * t);
+      const point = position >= bend
+        ? { x: 0, y: position }
+        : paths[0].getPointAtLength(lengths[0] * phase);
+      cursor.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
+      cursor.style.setProperty("--tail", clamp((position - bend) / 128));
+      stops.forEach(({ entry, top, bottom, star, arm }, index) => {
+        if (phase !== lastPhase) {
+          const fraction = .07 + .78 * (index + .5) / stops.length + phase * (.06 + arm * .026);
+          const spot = paths[arm].getPointAtLength(lengths[arm] * fraction);
+          star.setAttribute("cx", spot.x);
+          star.setAttribute("cy", spot.y);
+        }
+        const active = top <= position && bottom > position;
+        entry.classList.toggle("lm-current", active);
+        if (active) entry.style.setProperty("--lm-reading", ((position - top) / (bottom - top)).toFixed(4));
+      });
+      lastPhase = phase;
+    }
+
+    function schedule() {
+      if (!stream.hidden && !frame && !document.hidden) frame = requestAnimationFrame(trace);
+    }
+    function refresh() {
+      dirty = true;
+      stream.hidden = !allowed() || paused() || !archive.querySelector(".galaxy-entry:not([hidden])");
+      archive.querySelectorAll(".lm-current").forEach(entry => entry.classList.remove("lm-current"));
+      schedule();
+    }
+    if ("ResizeObserver" in window) new ResizeObserver(refresh).observe(archive);
+    new MutationObserver(refresh).observe(motion, { attributes: true, attributeFilter: ["aria-pressed"] });
+    new MutationObserver(refresh).observe(document.getElementById("galaxy-count"), { childList: true });
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", refresh);
+    window.addEventListener("pageshow", refresh);
+    reduced.addEventListener("change", refresh);
+    forced.addEventListener("change", refresh);
+    refresh();
+  }
 
   // ---------- Live counts tick when a filter changes them ----------
   const counters = [document.getElementById("galaxy-count"), ...archive.querySelectorAll("[data-galaxy-group-count]")].filter(Boolean);
   const countObserver = new MutationObserver((mutations) => {
     new Set(mutations.map((mutation) => mutation.target.nodeType === Node.TEXT_NODE ? mutation.target.parentElement : mutation.target))
       .forEach((counter) => {
-        if (!counter || !onScreen(counter)) return;
+        if (!counter || paused() || !onScreen(counter)) return;
         play(counter, [
           { opacity: 0, translate: "0 -0.45em" },
           { opacity: 1, translate: "0 0" }
@@ -205,7 +220,7 @@
     const glint = document.createElement("span");
     glint.className = "lm-glint";
     glint.setAttribute("aria-hidden", "true");
-    card.append(glint);
+    card.querySelector(".galaxy-feature__media")?.append(glint);
     const state = { x: 0, y: 0, tx: 0, ty: 0, frame: 0 };
     const step = () => {
       state.frame = 0;
@@ -219,7 +234,7 @@
       if (!state.frame) state.frame = requestAnimationFrame(step);
     };
     card.addEventListener("pointermove", (event) => {
-      if (!finePointer.matches || root.dataset.logsMotion !== "on") return;
+      if (!finePointer.matches || root.dataset.logsMotion !== "on" || paused()) return;
       const bounds = card.getBoundingClientRect();
       const px = event.clientX - bounds.left;
       const py = event.clientY - bounds.top;
@@ -240,11 +255,11 @@
 
   // If motion becomes unwelcome mid-visit, settle everything immediately.
   const stand = () => {
-    if (allowed()) return;
-    revealObserver.disconnect();
-    countObserver.disconnect();
+    if (allowed()) {
+      root.dataset.logsMotion = "on";
+      return;
+    }
     running.forEach((animation) => animation.finish?.());
-    scopes.forEach((element) => element.classList.add("lm-in"));
     delete root.dataset.logsMotion;
   };
   reduced.addEventListener?.("change", stand);

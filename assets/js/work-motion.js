@@ -1,9 +1,6 @@
 (() => {
   "use strict";
 
-  // Page choreography for Work. Content is visible by default; this script
-  // arms entrances only for sections still below the fold, so nothing that
-  // has already painted disappears and replays.
   const root = document.documentElement;
   const page = document.querySelector(".work-page");
   if (!page || !("IntersectionObserver" in window)) return;
@@ -12,146 +9,168 @@
   const forced = matchMedia("(forced-colors: active)");
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
   const allowed = () => !reduced.matches && !forced.matches;
-  if (!allowed()) return;
+  if (!allowed() || navigator.connection?.saveData) return;
 
-  const scopes = [];
-  const timers = new Set();
-  let revealObserver = null;
-  let liveObserver = null;
-
-  const later = (callback, delay) => {
-    const timer = window.setTimeout(() => {
-      timers.delete(timer);
-      callback();
-    }, delay);
-    timers.add(timer);
+  const nova = page.querySelector(".work-nova");
+  const signals = page.querySelector(".work-signals");
+  const wallet = page.querySelector(".work-bitcoin-stage");
+  const stages = page.querySelectorAll([
+    ".work-section__head", ".work-briefing__beats", ".work-bitcoin-stage", ".work-stream-stage", ".work-ocbc-stage",
+    ".work-openpay-stage", ".work-device-stage", ".work-archive-card__media", ".work-showcase",
+    ".work-public-card__image", ".work-agent-art", ".work-memory-art", ".work-cta"
+  ].join(","));
+  const active = new Map();
+  const arcRadius = 462;
+  const paused = () => nova.hasAttribute("data-paused");
+  const clamp = (n) => Math.max(0, Math.min(1, n));
+  const smooth = (n) => {
+    const t = clamp(n);
+    return t * t * (3 - 2 * t);
   };
 
-  // Wrap each word for a kinetic rise; the heading's text content is unchanged.
-  const splitWords = (heading) => {
-    if (!heading || heading.dataset.wmSplit) return;
-    heading.dataset.wmSplit = "true";
-    let index = 0;
-    const walk = (node) => {
-      Array.from(node.childNodes).forEach((child) => {
-        if (child.nodeType === Node.ELEMENT_NODE) {
-          walk(child);
-          return;
-        }
-        if (child.nodeType !== Node.TEXT_NODE || !child.textContent.trim()) return;
-        const fragment = document.createDocumentFragment();
-        child.textContent.split(/(\s+)/).forEach((part) => {
-          if (!part) return;
-          if (!part.trim()) {
-            fragment.append(part);
-            return;
-          }
-          const word = document.createElement("span");
-          const inner = document.createElement("span");
-          word.className = "wm-word";
-          inner.className = "wm-word__inner";
-          inner.textContent = part;
-          inner.style.setProperty("--wm-i", String(index));
-          index += 1;
-          word.append(inner);
-          fragment.append(word);
-        });
-        child.replaceWith(fragment);
-      });
-    };
-    walk(heading);
+  const makeFront = () => {
+    const ns = "http://www.w3.org/2000/svg";
+    const shell = document.createElementNS(ns, "svg");
+    shell.setAttribute("viewBox", "-500 0 1000 500");
+    shell.setAttribute("aria-hidden", "true");
+    shell.classList.add("wm-shell");
+    for (let layer = 0; layer < 3; layer += 1) {
+      const line = document.createElementNS(ns, "path");
+      const radius = arcRadius - 54 * layer;
+      let strokes = `M${-radius} 0 a${radius} ${radius} 0 0 0 ${radius * 2} 0`;
+      for (let i = 1; i < 138; i += 1) {
+        const theta = Math.PI * (i + .21 * layer + .2 * Math.sin(i)) / 138;
+        const r = radius - 48 + Math.sin(i * 17 + layer) * 68;
+        const length = i % 9 ? 1.2 : 12 + 8 * Math.cos(i);
+        const x = Math.cos(theta);
+        const y = Math.sin(theta);
+        strokes += ` M${(x * r).toFixed(1)} ${(y * r).toFixed(1)} l${(x * length).toFixed(1)} ${(y * length).toFixed(1)}`;
+      }
+      line.setAttribute("d", strokes);
+      line.setAttribute("vector-effect", "non-scaling-stroke");
+      shell.append(line);
+    }
+    nova.prepend(shell);
   };
 
-  const steps = (container, selector) => {
-    Array.from(container?.querySelectorAll(selector) || []).forEach((element, index) => {
-      element.dataset.wmStep = "";
-      element.style.setProperty("--wm-i", String(index));
-    });
+  let flightFrame = 0;
+  let previousTime = 0;
+  let depth;
+  const follow = (current, target, ease) => {
+    if (current === undefined || Math.abs(target - current) < .0006 || Math.abs(target - current) > .72) return target;
+    if (!flightFrame) flightFrame = requestAnimationFrame(drawFlight);
+    return current + (target - current) * ease;
+  };
+  const set = (element, key, n, unit = "") => {
+    element.style.setProperty(key, n.toFixed(unit ? 2 : 4) + unit);
   };
 
-  const indexed = (container, selector, property) => {
-    Array.from(container?.querySelectorAll(selector) || []).forEach((element, index) => {
-      element.style.setProperty(property, String(index));
-    });
+  const traceFront = (ease, core, edge, target) => {
+    const center = core.top + core.height * .496;
+    const travel = Math.min(innerHeight * .5, center + scrollY) - center;
+    const approach = clamp(travel / Math.max(1, edge - center + innerHeight * .46));
+    depth = follow(depth, approach, ease);
+    const lift = Math.min(core.height * .48, 225) * smooth(depth * 1.45);
+    const zoom = 1 / (1 - .48 * depth);
+    const distance = target.top + target.height / 2 - center - lift;
+    const offset = target.left + target.width / 2 - (core.left + core.width * .501);
+    const shift = offset * smooth(depth);
+    const radius = .12 + .88 * depth;
+    const tip = center + lift + distance * radius;
+    const energy = smooth(depth * 3) * (1 - smooth((depth - .78) / .22));
+    set(nova, "--nova-reach", Math.max(1, distance * 1000 / arcRadius), "px");
+    set(nova, "--nova-radius", radius);
+    set(nova, "--nova-shell", .27 * energy);
+    set(nova, "--nova-shift", shift, "px");
+    set(nova, "--nova-margin", 50 - 38 / zoom, "%");
+    set(nova, "--nova-lift", lift, "px");
+    set(nova, "--nova-scale", zoom);
+    set(nova, "--nova-ink", 1 - smooth((depth - .35) / .65));
+    set(nova, "--nova-edge", (edge - center - lift) / zoom, "px");
+    set(wallet, "--nova-x", target.width / 2 + shift - offset, "px");
+    set(wallet, "--nova-arrival", tip - target.top, "px");
+    set(wallet, "--nova-impact", energy);
   };
 
-  const register = (element, kind) => {
-    if (!element) return;
-    element.dataset.wmScope = kind;
-    scopes.push(element);
+  const drawFlight = (now) => {
+    flightFrame = 0;
+    if (root.dataset.workMotion !== "on" || !allowed() || paused()) return;
+    const elapsed = previousTime ? now - previousTime : 16;
+    previousTime = now;
+    const ease = 1 - Math.exp(-elapsed / 55);
+    const views = new Map();
+    active.forEach((_, stage) => views.set(stage, stage.getBoundingClientRect()));
+    if (active.has(nova) || active.has(wallet) || active.has(signals)) {
+      const bounds = (stage) => views.get(stage) || stage.getBoundingClientRect();
+      traceFront(ease, bounds(nova), bounds(signals).top, bounds(wallet));
+    }
+    for (const [stage, bounds] of views) {
+      if (stage === nova || stage === signals || !bounds.height) continue;
+      const mid = bounds.top + bounds.height * .5;
+      const position = (mid - innerHeight * .52) / (innerHeight * .48 + bounds.height * .25);
+      const distance = follow(active.get(stage), Math.max(-1, Math.min(position, 1)), ease);
+      active.set(stage, distance);
+      set(stage, "--wm-fold", smooth((distance - .04) / .87));
+      set(stage, "--wm-pass", distance);
+      set(stage, "--wm-sweep", smooth((.86 - distance) / 1.32));
+    }
+    if (!flightFrame) previousTime = 0;
   };
 
-  page.querySelectorAll(".work-section__head").forEach((head) => {
-    splitWords(head.querySelector("h2"));
-    register(head, "head");
-  });
-  page.querySelectorAll(".work-case").forEach((card) => {
-    steps(card, ".work-case__body > :not(.work-eyebrow)");
-    indexed(card, ".work-chip", "--wm-c");
-    register(card, "case");
-  });
-  page.querySelectorAll(".work-public-card").forEach((card) => {
-    steps(card, ".work-public-card__body > :not(.work-eyebrow)");
-    indexed(card, ".work-chip", "--wm-c");
-    indexed(card, ".work-memory-art__head, .work-memory-art__row", "--wm-r");
-    register(card, "card");
-  });
-  const cta = page.querySelector(".work-cta");
-  if (cta) {
-    splitWords(cta.querySelector("h2"));
-    steps(cta, ":scope > div:first-child > p");
-    indexed(cta, ".work-cta__actions .work-button", "--wm-c");
-    register(cta, "cta");
-  }
-
-  const settle = (element, delay) => {
-    later(() => element.classList.add("wm-settled"), delay + 1500);
+  const scheduleFlight = () => {
+    if (root.dataset.workMotion === "on" && !paused() && !flightFrame) flightFrame = requestAnimationFrame(drawFlight);
   };
 
-  const reveal = (element, delay = 0) => {
-    element.style.setProperty("--wm-delay", `${Math.round(delay)}ms`);
-    element.classList.add("wm-in");
-    settle(element, delay);
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) active.set(target, undefined);
+      else active.delete(target);
+    }
+    scheduleFlight();
+  }, { rootMargin: "200px" });
+
+  const sync = () => {
+    if (!allowed()) {
+      delete root.dataset.workMotion;
+      observer.disconnect();
+      active.clear();
+      depth = undefined;
+      window.removeEventListener("scroll", scheduleFlight);
+      window.removeEventListener("resize", scheduleFlight);
+      window.removeEventListener("pageshow", scheduleFlight);
+      cancelAnimationFrame(flightFrame);
+      flightFrame = 0;
+      return;
+    }
+    root.dataset.workMotion = "on";
+    stages.forEach((stage) => observer.observe(stage));
+    observer.observe(nova);
+    observer.observe(signals);
+    window.addEventListener("scroll", scheduleFlight, { passive: true });
+    window.addEventListener("resize", scheduleFlight, { passive: true });
+    window.addEventListener("pageshow", scheduleFlight);
+    scheduleFlight();
   };
 
-  const revealInstantly = (element) => {
-    element.classList.add("wm-instant", "wm-in", "wm-settled");
-    requestAnimationFrame(() => requestAnimationFrame(() => element.classList.remove("wm-instant")));
-  };
-
-  const onScreen = (element) => {
-    const bounds = element.getBoundingClientRect();
-    return bounds.bottom > 0 && bounds.top < innerHeight;
-  };
-
-  // Anything already painted keeps its place; only below-the-fold work waits.
-  scopes.forEach((element) => {
-    if (onScreen(element)) revealInstantly(element);
-  });
-
+  if (!nova || !wallet || !signals) return;
   const progress = document.createElement("span");
   progress.className = "wm-progress";
   progress.setAttribute("aria-hidden", "true");
   document.getElementById("site-topbar")?.append(progress);
-  root.dataset.workMotion = "on";
-
-  revealObserver = new IntersectionObserver((entries) => {
-    entries
-      .filter((entry) => entry.isIntersecting)
-      .sort((first, second) => (first.boundingClientRect.top - second.boundingClientRect.top)
-        || (first.boundingClientRect.left - second.boundingClientRect.left))
-      .forEach((entry, order) => {
-        revealObserver.unobserve(entry.target);
-        reveal(entry.target, order * 120);
-      });
-  }, { rootMargin: "0px 0px -10% 0px", threshold: 0.06 });
-  scopes.filter((element) => !element.classList.contains("wm-in")).forEach((element) => revealObserver.observe(element));
-
-  // Looping illustrations only run while they are on screen.
-  liveObserver = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => entry.target.classList.toggle("wm-live", entry.isIntersecting));
-  }, { threshold: 0.2 });
-  page.querySelectorAll(".work-agent-art").forEach((art) => liveObserver.observe(art));
+  makeFront();
+  sync();
+  new MutationObserver(() => {
+    previousTime = 0;
+    if (!paused()) return scheduleFlight();
+    stages.forEach((stage) => {
+      set(stage, "--wm-fold", 0);
+      set(stage, "--wm-pass", 0);
+      set(stage, "--wm-sweep", .5);
+    });
+  }).observe(nova, { attributes: true, attributeFilter: ["data-paused"] });
+  reduced.addEventListener?.("change", sync);
+  forced.addEventListener?.("change", sync);
+  document.fonts?.ready.then(scheduleFlight);
 
   // Pointer light and gallery tilt, eased toward the pointer each frame.
   const surfaces = Array.from(page.querySelectorAll(".work-case, .work-public-card, .work-cta"));
@@ -175,7 +194,7 @@
       if (!state.frame) state.frame = requestAnimationFrame(step);
     };
     surface.addEventListener("pointermove", (event) => {
-      if (!finePointer.matches || root.dataset.workMotion !== "on") return;
+      if (!finePointer.matches || paused() || root.dataset.workMotion !== "on") return;
       const bounds = surface.getBoundingClientRect();
       const px = event.clientX - bounds.left;
       const py = event.clientY - bounds.top;
@@ -195,7 +214,7 @@
   });
 
   const play = (element, keyframes, options) => {
-    if (root.dataset.workMotion !== "on" || typeof element?.animate !== "function") return null;
+    if (paused() || root.dataset.workMotion !== "on" || typeof element?.animate !== "function") return null;
     try {
       return element.animate(keyframes, options);
     } catch {
@@ -203,7 +222,6 @@
     }
   };
 
-  // Briefing: the underline slides between lenses and the new lens docks in.
   const briefing = page.querySelector("[data-work-briefing]");
   if (briefing) {
     let activeTab = briefing.querySelector("[data-brief-preset].is-active");
@@ -215,7 +233,8 @@
       if (!panel || !nextTab || nextTab === activeTab) return;
       const previousTab = activeTab;
       activeTab = nextTab;
-      if (briefing.dataset.briefMotion === "running" || !onScreen(panel)) return;
+      const bounds = panel.getBoundingClientRect();
+      if (briefing.dataset.briefMotion === "running" || bounds.bottom <= 0 || bounds.top >= innerHeight) return;
       if (previousTab) {
         const from = previousTab.getBoundingClientRect();
         const to = nextTab.getBoundingClientRect();
@@ -225,50 +244,12 @@
           { transform: "none" }
         ], { duration: 560, easing: "cubic-bezier(.16,1,.3,1)", pseudoElement: "::after" });
       }
-      const direction = previousTab && previousTab.compareDocumentPosition(nextTab) & Node.DOCUMENT_POSITION_PRECEDING ? -1 : 1;
-      play(panel.querySelector(":scope > header"), [
-        { opacity: 0, translate: `${direction * 1.4}rem 0` },
-        { opacity: 1, translate: "0 0" }
-      ], { duration: 620, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
-      panel.querySelectorAll(".work-briefing__beats > div, :scope > footer").forEach((element, index) => {
-        play(element, [
-          { opacity: 0, translate: "0 1.1rem" },
-          { opacity: 1, translate: "0 0" }
-        ], { duration: 640, delay: 90 + index * 70, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
-      });
+      scheduleFlight();
     });
     briefing.querySelectorAll("[data-brief-panel]").forEach((panel) => {
       panelObserver.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     });
   }
 
-  // Archive: cards deal out of the dossier as it opens.
-  const archive = page.querySelector("[data-work-archive-dossier]");
-  archive?.addEventListener("toggle", () => {
-    if (!archive.open) return;
-    play(archive.querySelector(".work-archive-dossier__intro"), [
-      { opacity: 0, translate: "0 0.8rem" },
-      { opacity: 1, translate: "0 0" }
-    ], { duration: 520, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
-    archive.querySelectorAll(".work-archive-card").forEach((card, index) => {
-      play(card, [
-        { opacity: 0, translate: "0 2rem", rotate: `${index % 2 ? 1.4 : -1.4}deg` },
-        { opacity: 1, translate: "0 0", rotate: "0deg" }
-      ], { duration: 760, delay: 60 + index * 55, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" });
-    });
-  });
-
-  // If motion becomes unwelcome mid-visit, settle everything immediately.
-  const stand = () => {
-    if (allowed()) return;
-    revealObserver?.disconnect();
-    liveObserver?.disconnect();
-    timers.forEach((timer) => window.clearTimeout(timer));
-    timers.clear();
-    scopes.forEach((element) => element.classList.add("wm-in", "wm-settled"));
-    page.querySelectorAll(".wm-live").forEach((element) => element.classList.remove("wm-live"));
-    delete root.dataset.workMotion;
-  };
-  reduced.addEventListener?.("change", stand);
-  forced.addEventListener?.("change", stand);
+  page.querySelector("[data-work-archive-dossier]")?.addEventListener("toggle", scheduleFlight);
 })();

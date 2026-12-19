@@ -384,7 +384,7 @@ assert(afterArtwork.clouds.some(cloud => cloud.color[0] === 30 && cloud.color[2]
 
 // A live archive may have been orbiting for minutes or be paused. Its source
 // phase survives navigation, while an arriving archive owns its current phase.
-const sourceGalaxy = { elapsed: 123.5, formation: 1, mode: "spiral", paused: true,
+const sourceGalaxy = { elapsed: 123.5, formation: 1, approach: 0.4, mode: "spiral", paused: true,
   focus: { x: 880, y: 430, r: 340, radiusX: 340, radiusY: 290 } };
 const logsPage = createPage({ pathname: "/blog/", galaxySnapshot: sourceGalaxy });
 logsPage.click("/about.html");
@@ -392,7 +392,7 @@ logsPage.reduceMotion();
 const sourceTravel = JSON.parse(logsPage.storage.get(ARRIVAL_KEY));
 assert.deepEqual(sourceTravel.galaxy, sourceGalaxy, "Leaving Logs captures its phase, paused state, and actual responsive field.");
 assert.deepEqual(sourceTravel.fromFocus, sourceGalaxy.focus, "The source page camera uses the live galaxy core and both field radii.");
-const arrivalGalaxy = { ...sourceGalaxy, elapsed: 0.25, paused: false };
+const arrivalGalaxy = { ...sourceGalaxy, elapsed: 0.25, approach: 0, paused: false };
 const logsArrival = createPage({ galaxySnapshot: arrivalGalaxy });
 const arrivalModel = logsArrival.window.UniversePerspective.model;
 const galaxyArrivalPlan = arrivalModel.planFlight(record("about", "logs", { galaxy: sourceGalaxy }), arrivalGalaxy.focus, viewport);
@@ -456,7 +456,7 @@ const archiveGeometryMatch = archiveSource.match(/const geometry = (?:[^\n]+\|\|
 assert(archiveGeometryMatch, "The live archive's standalone geometry must be available for parity checks.");
 const archive = vm.createContext({});
 vm.runInContext(`const geometry = ${archiveGeometryMatch[1]}; const canvasState = { elapsed: 0 };`, archive);
-for (const name of ["spiralPoint", "orbitalAngle"]) {
+for (const name of ["spiralPoint", "orbitalAngle", "projectDisk"]) {
   const implementation = archiveSource.match(new RegExp(`function ${name}\\([^]*?\\n  \\}`));
   assert(implementation, `The live archive must expose its ${name} calculation in source.`);
   vm.runInContext(implementation[0], archive);
@@ -493,6 +493,14 @@ for (const view of [viewport, { w: 390, h: 844 }]) {
       const live = vm.runInContext(`spiralPoint(${radius}, ${arm}, ${focus.x}, ${focus.y}, ${focus.radiusX}, ${focus.radiusY}, 0.07)`, archive);
       assert(projected.visible && near(projected.x, live.x) && near(projected.y, live.y), "The 3D disc lands at the live archive's arm positions for desktop and portrait field shapes.");
       assert.equal(point.z, galaxy.z, "The disc rests in the galaxy's world plane.");
+      for (const approach of [0.4, 1]) {
+        const zoomed = model.projectPoint(camera, model.galaxyWorldPoint(galaxy, radius, angle, aspect, 0, approach), view);
+        const scrolled = vm.runInContext(`canvasState.approach = ${approach};
+          spiralPoint(${radius}, ${arm}, ${focus.x}, ${focus.y}, ${focus.radiusX}, ${focus.radiusY}, 0.07)`, archive);
+        assert(zoomed.visible && near(zoomed.x, scrolled.x) && near(zoomed.y, scrolled.y),
+          "Leaving a scrolled archive keeps the live arm positions through the 3D handoff.");
+      }
+      vm.runInContext("canvasState.approach = 0", archive);
     }
   }
   const turned = { ...camera, yaw: 0.6, pitch: 0.3 };

@@ -41,24 +41,63 @@
       });
     }
 
-    function activeTargetFromViewport() {
-      const threshold = Math.min(window.innerHeight * 0.3, 260);
-      let candidate = targets[0];
-
-      for (const target of targets) {
-        if (target.getBoundingClientRect().top <= threshold) candidate = target;
-        else break;
-      }
-
-      const nearDocumentEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
-      return nearDocumentEnd ? targets.at(-1) : candidate;
-    }
+    const rail = root.querySelector(".article-region__rail");
+    const stops = [...root.querySelectorAll(".article-trajectory--desktop [data-trajectory-item]")];
+    const header = document.getElementById("site-topbar");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const pause = root.querySelector("[data-aurora-pause]");
+    const hero = root.querySelector(".article-region__hero, .work-post-hero");
+    const frames = root.dataset.articleMode === "photography" ? figures : [];
+    const clamp = value => Math.max(0, Math.min(1, value));
+    let lastStop = -1;
 
     function updateFromViewport() {
       frame = 0;
       if (document.hidden) return;
-      setActive(activeTargetFromViewport().id);
+      const threshold = Math.max((header?.offsetHeight || 0) + 52, Math.min(innerHeight * .3, 260));
+      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+      const positions = targets.map(target => target.getBoundingClientRect().top);
+      const index = end ? targets.length - 1 : Math.max(0, positions.findLastIndex(y => y <= threshold));
+      const stop = stops[index];
+      const current = stop?.offsetTop ?? 0;
+      const next = stops[index + 1]?.offsetTop ?? current;
+      const bounds = body.getBoundingClientRect();
+      const span = (positions[index + 1] ?? bounds.bottom) - positions[index];
+      const fraction = clamp((threshold - positions[index]) / Math.max(1, span));
+      const distance = current + (next - current) * fraction;
+      const reading = clamp((innerHeight * .55 - bounds.top) / Math.max(1, bounds.height));
+      const paused = pause?.getAttribute("aria-pressed") === "true";
+      const motion = !reduced.matches && !paused;
+      const art = motion && hero ? hero.getBoundingClientRect() : null;
+      const pictures = motion ? frames.map(figure => figure.getBoundingClientRect()) : [];
+
+      if (stop && rail?.clientHeight && index !== lastStop) {
+        lastStop = index;
+        const start = stop.getBoundingClientRect().top - rail.getBoundingClientRect().top;
+        if (!rail.contains(document.activeElement) && (start < 0 || start + stop.clientHeight > rail.clientHeight)) {
+          rail.scrollTo({ top: rail.scrollTop + start - rail.clientHeight * .35, behavior: motion ? "smooth" : "instant" });
+        }
+      }
+      setActive(targets[index].id);
+      if (!reduced.matches) {
+        header?.style.setProperty("--read", reading.toFixed(4));
+        rail?.style.setProperty("--read-to", distance.toFixed(1) + "px");
+      }
+      if (art) {
+        const approach = clamp((art.top - innerHeight * .52) / (innerHeight * .48));
+        const exit = clamp((innerHeight * .28 - art.top) / (innerHeight * .28 + art.height));
+        hero.style.setProperty("--depth", (exit * exit - approach * approach).toFixed(4));
+      }
+      pictures.forEach(({ top }, i) => {
+        const remaining = clamp((top - innerHeight * .33) / (innerHeight * .67));
+        frames[i].style.setProperty("--approach", (remaining * remaining).toFixed(4));
+      });
     }
+
+    reduced.addEventListener("change", scheduleViewportUpdate);
+    pause?.addEventListener("click", scheduleViewportUpdate);
+    window.addEventListener("pageshow", scheduleViewportUpdate);
+    if ("ResizeObserver" in window) new ResizeObserver(scheduleViewportUpdate).observe(body);
 
     function scheduleViewportUpdate() {
       if (frame || document.hidden) return;

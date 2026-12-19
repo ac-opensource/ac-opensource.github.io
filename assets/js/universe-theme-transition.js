@@ -169,9 +169,13 @@
     return path === "/about/" ? "/about.html" : path;
   }
 
-  function galaxyWorldPoint(landmark, radius, angle, aspect = 0.8, height = 0) {
-    return { x: landmark.x + Math.cos(angle) * radius * landmark.r,
-      y: landmark.y + Math.sin(angle) * radius * landmark.r * aspect,
+  function galaxyWorldPoint(landmark, radius, angle, aspect = 0.8, height = 0, approach = 0) {
+    const turn = angle - approach * 0.34;
+    const sine = Math.sin(turn);
+    const relief = Math.max(0, 1 - radius) * (0.76 + 0.38 * sine * radius);
+    const distance = radius * landmark.r / (1 - approach * relief);
+    return { x: landmark.x + Math.cos(turn) * distance,
+      y: landmark.y + sine * distance * aspect,
       z: landmark.z + height * landmark.r };
   }
 
@@ -1616,8 +1620,9 @@
       // A filtered archive may be in its encounter/remnant state. Do not
       // replace that live state with an unrelated four-arm picture.
       if (snapshot?.mode && snapshot.mode !== "spiral") return;
-      const aspect = visibleGalaxyFocus(snapshot?.focus, { w: width, h: height }) && snapshot.focus.radiusX > 0
-        ? clamp(snapshot.focus.radiusY / snapshot.focus.radiusX, 0.25, 3) : 0.8;
+      const live = visibleGalaxyFocus(snapshot?.focus, { w: width, h: height }) && snapshot.focus.radiusX > 0;
+      const aspect = live ? clamp(snapshot.focus.radiusY / snapshot.focus.radiusX, 0.25, 3) : 0.8;
+      const approach = live && Number.isFinite(snapshot.approach) ? clamp(snapshot.approach, 0, 1) : 0;
       const elapsed = Number.isFinite(snapshot?.elapsed) ? snapshot.elapsed : 0;
       const center = toScreen(camera, landmark);
       context.save();
@@ -1626,7 +1631,7 @@
       // painted in screen coordinates to contradict the camera's perspective.
       galaxyParticles().forEach((particle) => {
         const angle = galaxyGeometry.angle(particle.radius, particle.arm, particle.jitter, elapsed);
-        const world = galaxyWorldPoint(landmark, particle.radius, angle, aspect, particle.height);
+        const world = galaxyWorldPoint(landmark, particle.radius, angle, aspect, particle.height, approach);
         const point = toScreen(camera, world);
         if (!point.visible || point.x < -20 || point.x > width + 20 || point.y < -20 || point.y > height + 20) return;
         const size = clamp(particle.size * landmark.r * base / point.depth / 220, 0.45, 4.5);
@@ -1642,7 +1647,7 @@
         }
       });
       context.globalAlpha = alpha;
-      glow(context, [center.x, center.y], Math.max(2, radius * 0.2), [[0, "rgba(255,250,236,.95)"], [0.12, "rgba(230,238,255,.62)"], [0.4, "rgba(130,171,229,.12)"], [1, "rgba(0,0,0,0)"]]);
+      glow(context, [center.x, center.y], Math.max(2, radius * 0.2 * (1 + approach * 0.85)), [[0, "rgba(255,250,236,.95)"], [0.12, "rgba(230,238,255,.62)"], [0.4, "rgba(130,171,229,.12)"], [1, "rgba(0,0,0,0)"]]);
       context.restore();
     }
 

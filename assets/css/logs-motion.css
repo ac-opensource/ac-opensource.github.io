@@ -1,14 +1,4 @@
-/*
- * Logs choreography. The galaxy forms on arrival (logs-motion.js drives the
- * canvas, core and nodes with WAAPI), then the archive below reveals entry by
- * entry. Everything here is gated on html[data-logs-motion="on"], which the
- * script sets only when motion is allowed, so no-JS and reduced-motion
- * readers get the static archive unchanged.
- */
 :root {
-  --lm-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --lm-spring: cubic-bezier(0.34, 1.4, 0.55, 1);
-  --lm-glide: cubic-bezier(0.65, 0, 0.35, 1);
   --lm-spectrum: linear-gradient(90deg, #2864c7, #7187b2 55%, #d9a25f);
   --lm-glint: rgba(40, 100, 199, 0.09);
 }
@@ -70,127 +60,152 @@ html[data-logs-theme="dark"] {
   opacity: clamp(0, (var(--galaxy-formation, 1) - 0.8) * 5, 1);
 }
 
-/* A comet runs the "Writing in orbit" cue while the galaxy is live. */
-html[data-logs-motion="on"] .galaxy-hero__index-link i {
-  position: relative;
-  overflow: visible;
+@media screen and (min-width: 768px) {
+  .js .galaxy-copy {
+    position: relative;
+    top: auto;
+    left: clamp(4.25rem, 4.5vw, 5rem);
+    padding-block: clamp(7.5rem, 12vh, 8.8rem) 2.5rem;
+  }
 }
 
-html[data-logs-motion="on"] .galaxy-hero[data-galaxy-activity="running"] .galaxy-hero__index-link i::after {
-  position: absolute;
-  top: -2px;
-  left: 0;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--blue);
-  box-shadow: 0 0 0.6rem var(--blue);
-  content: "";
-  animation: lmComet 3.2s var(--lm-glide) infinite;
+@media screen and (min-width: 768px) and (max-width: 1040px) {
+  html[data-logs-theme] .galaxy-hero::after {
+    background: linear-gradient(90deg, var(--space) 0%, color-mix(in srgb, var(--space) 90%, transparent) 40%, transparent 62%);
+  }
 }
 
-@keyframes lmComet {
-  0% { left: 0; opacity: 0; }
-  15% { opacity: 1; }
-  70% { opacity: 1; }
-  85%, 100% { left: calc(100% - 5px); opacity: 0; }
+@media screen and (min-width: 768px) and (max-width: 880px) {
+  .galaxy-index__header { gap: 2rem; grid-template-columns: 1fr 1fr; }
+  #site-topbar > div { padding-inline: 1rem; gap: .625rem; }
+  #site-topbar > div > a:first-child { font-size: .9375rem; }
+  #site-nav { gap: .625rem; }
+  #site-nav > a { font-size: .6875rem; }
 }
 
-/* ---------- Index head: the label types, the headline rises word by word ---------- */
-html[data-logs-motion="on"] [data-lm-scope] .eyebrow {
-  clip-path: inset(-0.4em 100% -0.4em -0.4em);
-  transition: clip-path 640ms steps(18, end) calc(var(--lm-delay, 0ms) + 60ms);
+@media screen {
+  .galaxy-hero__horizon {
+    position: absolute;
+    z-index: 2;
+    inset: auto 0 0;
+    height: 8rem;
+    background: linear-gradient(transparent, var(--space));
+    pointer-events: none;
+  }
+
+  .galaxy-index {
+    --track: clamp(.9rem, 2.6vw, 2.5rem);
+    --edge: max(6vw, 50% - 41rem, 4rem + var(--track));
+    padding-inline: var(--edge);
+    border-top: none;
+    background: var(--space);
+  }
+
+  .lm-stream {
+    position: absolute;
+    top: 0;
+    left: calc(var(--edge) - var(--track));
+    width: 1px;
+    color: var(--blue);
+    pointer-events: none;
+  }
+
+  .lm-stream::before {
+    position: absolute;
+    inset: var(--bend) 0 0;
+    background: linear-gradient(var(--line-strong), var(--line) 98%, transparent);
+    content: "";
+  }
+
+  .lm-stream svg {
+    position: absolute;
+    overflow: visible;
+  }
+
+  .lm-stream path {
+    fill: none;
+    stroke: currentColor;
+    stroke-opacity: .13;
+    stroke-width: .8;
+  }
+
+  .lm-stream path:first-child { stroke-opacity: .32; }
+  .lm-stream circle { fill: color-mix(in srgb, var(--tone) 66%, var(--ink)); }
+  .galaxy-hero:has(+ .galaxy-index .lm-stream:not([hidden])) .galaxy-hero__index-link i { background: none; }
+
+  .lm-stream i {
+    position: absolute;
+    top: -3px;
+    left: -2.5px;
+    width: 6px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--ink);
+    box-shadow: 0 0 4px 1px currentColor, 0 0 16px 3px currentColor;
+  }
+
+  .lm-stream i::before {
+    position: absolute;
+    inset: -8rem 2px;
+    background: linear-gradient(transparent, currentColor, transparent);
+    opacity: var(--tail, 0);
+    content: "";
+  }
+
+  .galaxy-entry::after {
+    position: absolute;
+    top: -.5px;
+    left: calc(.5px - var(--track));
+    width: var(--star-size, .4rem);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--entry-color) 70%, var(--ink));
+    box-shadow: 0 0 0 .15rem var(--space), 0 0 0 .2rem color-mix(in srgb, var(--entry-color) 36%, transparent);
+    content: "";
+    translate: -50% -50%;
+  }
+
+  .galaxy-entry.lm-current::after {
+    background: var(--ink);
+    box-shadow: 0 0 0 .18rem var(--space), 0 0 0 .23rem var(--blue), 0 0 1rem var(--blue);
+  }
+
+  .galaxy-entry.lm-current:not(:hover, :focus-within, .is-selected)::before {
+    width: 100%;
+    transform-origin: 0 50%;
+    transform: scaleX(var(--lm-reading));
+    background: linear-gradient(to right, transparent, var(--blue));
+    opacity: min(1, calc((1 - var(--lm-reading)) * 6));
+    transition: none;
+  }
 }
 
-html[data-logs-motion="on"] [data-lm-scope].lm-in .eyebrow {
-  clip-path: inset(-0.4em -0.4em -0.4em -0.4em);
+@media screen and (min-width: 768px) {
+  .galaxy-list--compact .galaxy-entry:nth-child(even of :not([hidden]))::after { content: none; }
 }
 
-.lm-word {
-  display: inline-block;
-  clip-path: inset(-0.12em -0.25em -0.24em -0.25em);
-  vertical-align: top;
+@media screen and (min-width: 481px) and (max-width: 767px) {
+  .galaxy-copy { padding-inline: 4.25rem; }
+  .galaxy-playback { margin-inline: 4.25rem; }
 }
 
-.lm-word__inner {
-  display: inline-block;
+@media screen and (max-width: 480px) {
+  .galaxy-index { --track: .875rem; padding-inline: 1.75rem 1rem; }
+  .lm-stream { left: var(--track); }
 }
 
-html[data-logs-motion="on"] [data-lm-scope] .lm-word__inner {
-  opacity: 0;
-  rotate: 4deg;
-  transform-origin: 0 100%;
-  translate: 0 115%;
-  transition:
-    translate 1000ms var(--lm-out) calc(140ms + var(--lm-i, 0) * 70ms),
-    rotate 1000ms var(--lm-out) calc(140ms + var(--lm-i, 0) * 70ms),
-    opacity 400ms ease calc(140ms + var(--lm-i, 0) * 70ms);
+@media print {
+  .lm-stream, .lm-glint { display: none; }
 }
 
-html[data-logs-motion="on"] [data-lm-scope].lm-in .lm-word__inner {
-  opacity: 1;
-  rotate: 0deg;
-  translate: 0 0;
-}
-
-/* ---------- Cards and entries arrive, then their copy cascades ---------- */
-html[data-logs-motion="on"] [data-lm-scope="rise"],
-html[data-logs-motion="on"] [data-lm-scope="entry"],
-html[data-logs-motion="on"] [data-lm-scope="card"] {
-  opacity: 0;
-  translate: 0 2.6rem;
-  transition:
-    border-color 200ms ease,
-    opacity 700ms ease var(--lm-delay, 0ms),
-    translate 1100ms var(--lm-out) var(--lm-delay, 0ms);
-}
-
-html[data-logs-motion="on"] [data-lm-scope].lm-in {
-  opacity: 1;
-  translate: 0 0;
-}
-
-html[data-logs-motion="on"] [data-lm-scope] [data-lm-step] {
-  opacity: 0;
-  translate: 0 1rem;
-  transition:
-    opacity 600ms ease calc(var(--lm-delay, 0ms) + 200ms + var(--lm-i, 0) * 60ms),
-    translate 900ms var(--lm-out) calc(var(--lm-delay, 0ms) + 200ms + var(--lm-i, 0) * 60ms);
-}
-
-html[data-logs-motion="on"] [data-lm-scope].lm-in [data-lm-step] {
-  opacity: 1;
-  translate: 0 0;
-}
-
-/* The category line draws in like a star trail before the title lands. */
-html[data-logs-motion="on"] [data-lm-scope="entry"] .galaxy-entry__meta {
-  clip-path: inset(-0.3em 100% -0.3em 0);
-  transition: clip-path 900ms var(--lm-glide) calc(var(--lm-delay, 0ms) + 120ms);
-}
-
-html[data-logs-motion="on"] [data-lm-scope="entry"].lm-in .galaxy-entry__meta {
-  clip-path: inset(-0.3em -0.3em -0.3em 0);
-}
-
-/* Thumbnails wipe open left to right. */
-html[data-logs-motion="on"] [data-lm-scope] :is(.galaxy-entry__media, .galaxy-feature__media) {
-  clip-path: inset(0 100% 0 0);
-  transition: clip-path 1100ms var(--lm-glide) calc(var(--lm-delay, 0ms) + 160ms);
-}
-
-html[data-logs-motion="on"] [data-lm-scope].lm-in :is(.galaxy-entry__media, .galaxy-feature__media) {
-  clip-path: inset(0);
-}
-
-/* Photographs drift inside their frames as the page scrolls; diagrams stay put. */
 @supports (animation-timeline: view()) {
-  html[data-logs-motion="on"] .galaxy-entry__media img:not([src$=".svg"]),
-  html[data-logs-motion="on"] .galaxy-feature__media img:not([src$=".svg"]) {
-    scale: 1.1;
-    animation: lmPhotoDrift linear both;
-    animation-range: cover;
-    animation-timeline: view();
+  html[data-logs-motion="on"] .galaxy-archive:not(:has(#galaxy-motion[aria-pressed="true"])) {
+    :is(.galaxy-entry__media, .galaxy-feature__media) img:not([src$=".svg"]) {
+      scale: 1.1;
+      animation: lmPhotoDrift linear both;
+      animation-range: cover;
+      animation-timeline: view();
+    }
   }
 }
 
@@ -200,9 +215,11 @@ html[data-logs-motion="on"] [data-lm-scope].lm-in :is(.galaxy-entry__media, .gal
 }
 
 /* ---------- Start here: cards lean toward the reader ---------- */
-html[data-logs-motion="on"] .galaxy-feature {
+html[data-logs-motion="on"] .galaxy-archive:not(:has(#galaxy-motion[aria-pressed="true"])) .galaxy-feature {
   transform: perspective(1100px) rotateX(calc(var(--lm-ty, 0) * -4deg)) rotateY(calc(var(--lm-tx, 0) * 5deg));
 }
+
+.galaxy-feature__media { position: relative; }
 
 .lm-glint {
   position: absolute;
@@ -214,27 +231,6 @@ html[data-logs-motion="on"] .galaxy-feature {
   transition: opacity 500ms ease;
 }
 
-.lm-hover > .lm-glint {
+.lm-hover .lm-glint {
   opacity: 1;
-}
-
-/* Printing never waits for an entrance. */
-@media print {
-  html[data-logs-motion="on"] :is([data-lm-scope], [data-lm-scope] *) {
-    clip-path: none !important;
-    opacity: 1 !important;
-    rotate: none !important;
-    translate: none !important;
-  }
-
-  .lm-progress,
-  .lm-glint {
-    display: none !important;
-  }
-}
-
-/* Content already on screen at load is revealed without a replayed entrance. */
-html[data-logs-motion="on"] .lm-instant,
-html[data-logs-motion="on"] .lm-instant * {
-  transition: none !important;
 }

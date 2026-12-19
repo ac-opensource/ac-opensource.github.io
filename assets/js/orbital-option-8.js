@@ -107,6 +107,7 @@
     opener: null,
     paused: false,
     cameraHeld: false,
+    offscreen: false,
     drag: null,
     cometKey: null,
     cometAwaitingPointerExit: new Set(),
@@ -583,7 +584,7 @@
 
   const shouldAnimate = () => (
     !state.reduced && !state.paused && !state.cameraHeld &&
-    state.phase !== "dismissing" && !document.hidden
+    state.phase !== "dismissing" && !document.hidden && !state.offscreen
   );
 
   const easedOrbitRate = (profile, delta) => {
@@ -623,7 +624,7 @@
   };
 
   const syncMotion = () => {
-    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden ? "idle" : "active";
+    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden || state.offscreen ? "idle" : "active";
     root.dataset.motion = state.reduced ? "reduced" : (state.paused ? "paused" : "active");
     motionToggle.setAttribute("aria-disabled", String(state.reduced));
     motionToggle.setAttribute("aria-pressed", String(state.paused));
@@ -1322,7 +1323,11 @@
 
   mapHome.addEventListener("click", () => {
     if (state.selected) dismiss({ opener: mapHome });
-    else document.querySelector("[data-identity-hero]")?.focus?.({ preventScroll: true });
+    else {
+      const hero = document.querySelector("[data-identity-hero]");
+      hero?.focus({ preventScroll: true });
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: state.reduced ? "instant" : "smooth" });
+    }
   });
   mapHome.addEventListener("pointerenter", clearPreview);
 
@@ -1501,6 +1506,14 @@
   syncMotion();
   seedDefaultComet();
   restoreFromLocation();
+
+  const voyage = document.querySelector(".voyage");
+  if (voyage && "IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      state.offscreen = entry.intersectionRatio < .001;
+      syncMotion();
+    }, { threshold: .001 }).observe(root);
+  }
 
   // The navigation model reads the displayed rig without owning its clock or
   // interaction state. Only finite geometry crosses the document boundary.

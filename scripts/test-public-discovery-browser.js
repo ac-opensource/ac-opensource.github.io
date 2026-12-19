@@ -50,6 +50,68 @@ async function assertHeaderSearch(page, label, headerSelector) {
   assert.equal(metrics.overlayCount, 0, `${label} still contains a floating shared-tools overlay.`);
 }
 
+async function assertPortfolioIntro(page, baseUrl) {
+  const actions = page.locator(".identity-actions");
+  for (const path of ["/work.html", "/resume.html", "/intro.html"]) {
+    assert.equal(await actions.locator(`a[href="${path}"]:visible`).count(), 1, `Missing or duplicate homepage link to ${path}.`);
+  }
+  await actions.locator('a[href="/intro.html"]').click();
+  await page.waitForURL(`${baseUrl}/intro.html`);
+  assert(await page.locator('header a[href="/"]').isVisible(), "The intro needs a direct return to the dashboard.");
+  for (const id of ["start", "work", "writing", "photography", "contact"]) {
+    assert(await page.locator(`nav a[href="#${id}"]`).isVisible(), `Missing intro navigation to #${id}.`);
+    assert.equal(await page.locator(`#${id}`).count(), 1, `Missing or duplicate intro target #${id}.`);
+  }
+  for (const [id, path] of [["work", "/work.html"], ["writing", "/blog/"], ["contact", "/contact.html"]]) {
+    assert(await page.locator(`#${id} a[href="${path}"]`).count() > 0, `#${id} lost its direct link to ${path}.`);
+  }
+  const firstAction = page.locator('#start a[href="#work"]');
+  const action = await firstAction.boundingBox();
+  const chapters = await page.locator("nav").boundingBox();
+  assert(action.y + action.height <= chapters.y, "Intro chapter bar covers the first action.");
+  await firstAction.click();
+  await page.waitForURL(`${baseUrl}/intro.html#work`);
+  await page.locator('nav a[href="#contact"]').click();
+  await page.waitForURL(`${baseUrl}/intro.html#contact`);
+  await page.locator('#contact a[href="/contact.html"]').click();
+  await page.waitForURL(`${baseUrl}/contact.html`);
+}
+
+async function assertHomepageFlight(page, baseUrl, introRequests) {
+  const scene = page.locator(".voyage");
+  const entry = await scene.evaluate(el => el.offsetTop);
+  const height = await scene.evaluate(el => el.offsetHeight);
+  const core = page.locator(".field-origin");
+  const original = await core.boundingBox();
+  const viewport = page.viewportSize();
+  await page.mouse.wheel(0, Math.round(entry - viewport.height * .64));
+  await page.waitForFunction(width => document.querySelector(".field-origin").getBoundingClientRect().width > width * 1.65, original.width);
+  const enlarged = await core.boundingBox();
+  const sky = await page.locator("#sky").boundingBox();
+  assert(enlarged.y > 0 && enlarged.y + enlarged.height < viewport.height, "The AC marker scrolled out of the camera during entry.");
+  assert(Math.abs(sky.y) < 1 && sky.height === viewport.height, "A separate sky section slid into the viewport.");
+  await page.mouse.wheel(0, -160);
+  await page.waitForFunction(width => document.querySelector(".field-origin").getBoundingClientRect().width < width * 1.4, original.width);
+  await page.mouse.wheel(0, entry - await page.evaluate(() => scrollY));
+  await page.locator('.voyage nav [aria-current="step"][href="#start"]').waitFor();
+  assert.equal(page.url(), `${baseUrl}/`, "Scrolling should enter the intro on the same page.");
+  assert.equal(await scene.evaluate(el => el.offsetHeight), height, "Loading the renderer changed the scroll distance.");
+  await page.waitForFunction(() => document.body.dataset.orbitalMotion === "idle");
+  await page.mouse.wheel(0, 320);
+  await page.waitForFunction(() => Number(document.querySelector(".voyage").style.getPropertyValue("--progress")) > .03);
+  await page.mouse.wheel(0, -240);
+  await page.waitForFunction(() => Number(document.querySelector(".voyage").style.getPropertyValue("--progress")) < .02);
+  assert.deepEqual(introRequests, ["/assets/js/intro.js"], "Expected one renderer across forward and reverse scrolling.");
+  await scene.locator('nav a[href="#writing"]').click();
+  await scene.locator('.posts a').first().click();
+  await page.waitForURL("**/blog/2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system.html");
+  await page.goBack();
+  await scene.locator('nav [aria-current="step"][href="#writing"]').waitFor();
+  await page.waitForFunction(() => Math.abs(document.querySelector("#writing").getBoundingClientRect().top) < 2);
+  await scene.locator('a[href="#dashboard"]').click();
+  await page.waitForFunction(() => scrollY === 0 && document.body.dataset.orbitalMotion === "active");
+}
+
 async function main() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ac-site-discovery-browser-"));
   const outputRoot = path.join(tempRoot, "site");
@@ -339,8 +401,18 @@ async function main() {
 
     const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const mobilePage = await mobileContext.newPage();
-    await mobilePage.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+    const introRequests = [];
+    mobilePage.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname === "/assets/js/intro.js") introRequests.push(pathname);
+    });
+    await mobilePage.goto(`${baseUrl}/`);
     await assertHeaderSearch(mobilePage, "Mobile Dashboard", "#site-topbar");
+    assert.deepEqual(introRequests, [], "The dashboard fetched the flight renderer before scrolling.");
+    await assertHomepageFlight(mobilePage, baseUrl, introRequests);
+    await mobilePage.setViewportSize({ width: 320, height: 568 });
+    await assertPortfolioIntro(mobilePage, baseUrl);
+    await mobilePage.setViewportSize({ width: 390, height: 844 });
     await mobilePage.goto(`${baseUrl}/signals.html`, { waitUntil: "domcontentloaded" });
     await assertHeaderSearch(mobilePage, "Mobile Signals", ".signals-topbar");
     assert.equal(await mobilePage.locator("[data-site-search-link]").getAttribute("href"), "/search.html");
@@ -451,6 +523,8 @@ async function main() {
       viewport: { width: 320, height: 760 }
     });
     const noScriptPage = await noScriptContext.newPage();
+    await noScriptPage.goto(`${baseUrl}/`);
+    await assertPortfolioIntro(noScriptPage, baseUrl);
     await noScriptPage.goto(`${baseUrl}/search.html`);
     assert(await noScriptPage.locator(".evidence-search__noscript").isVisible());
     assert.equal(await noScriptPage.locator(".evidence-search__console").isVisible(), false);
