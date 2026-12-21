@@ -108,6 +108,7 @@
     const heading = archive.querySelector(".galaxy-index__header");
     let bend = 0, end = 0, lengths = [], lastPhase;
     let stops = [], frame, dirty = true;
+    let width = innerWidth, readingHeight = innerHeight;
     const clamp = value => Math.min(1, Math.max(0, value));
 
     function measure() {
@@ -154,13 +155,13 @@
       if (!stops.length) return;
       const top = stream.getBoundingClientRect().top;
       if (top > innerHeight + 48 || top + end < 0) return;
-      const readingLine = innerHeight * .42 - top;
+      const readingLine = readingHeight * .42 - top;
       const remaining = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY);
       const finish = clamp(1 - remaining / innerHeight);
       const last = stops.at(-1);
       const lastCenter = (last.top + last.bottom) / 2;
       const position = Math.min(end, readingLine + Math.max(0, lastCenter - readingLine - remaining) * finish * finish);
-      const t = clamp(1 + (position - bend) / (innerHeight * .46));
+      const t = clamp(1 + (position - bend) / (readingHeight * .46));
       const phase = t * t * (3 - 2 * t);
       const point = position >= bend
         ? { x: 0, y: position }
@@ -194,7 +195,12 @@
     new MutationObserver(refresh).observe(motion, { attributes: true, attributeFilter: ["aria-pressed"] });
     new MutationObserver(refresh).observe(document.getElementById("galaxy-count"), { childList: true });
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", refresh);
+    window.addEventListener("resize", () => {
+      if (!finePointer.matches && width === innerWidth) return;
+      width = innerWidth;
+      readingHeight = innerHeight;
+      refresh();
+    });
     window.addEventListener("pageshow", refresh);
     reduced.addEventListener("change", refresh);
     forced.addEventListener("change", refresh);

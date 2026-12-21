@@ -395,3 +395,11 @@
     transform: translate(-50%, -50%) rotate(calc(-22deg - var(--passage, 0) * 50deg));
   }
 }
+
+@media screen and (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .satellite, .payload-orbit, .fairing,
+  .evidence-search__field-grid, .evidence-search__field-gate, .evidence-search__field-target,
+  .signals-receiver__dish, .signals-receiver__waves, .lost-signal__sky {
+    will-change: transform;
+  }
+}

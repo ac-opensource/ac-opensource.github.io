@@ -4,8 +4,9 @@
   const ctx = canvas?.getContext("2d", { alpha: true });
   if (!ctx) return;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const touch = matchMedia("(pointer: coarse)").matches;
   const pause = document.querySelector("[data-aurora-pause]");
-  let paused = false;
+  let paused = false, quietUntil = 0, viewportWidth = 0;
   let width = 0, height = 0, frame = 0, last = 0, time = 0, travel = 0;
   const curtain = document.createElement("canvas");
   const light = curtain.getContext("2d");
@@ -115,7 +116,7 @@
     }
   }
   function tick(now) {
-    if (now - last >= 50) {
+    if (now >= quietUntil && now - last >= 50) {
       const dt = Math.min((now - last) / 1000, .1);
       const page = document.scrollingElement;
       const range = page ? page.scrollHeight - page.clientHeight : 0;
@@ -133,6 +134,8 @@
     if (!paused && !reduced.matches && !document.hidden) { last = performance.now(); frame = requestAnimationFrame(tick); }
   }
   function resize() {
+    if (touch && viewportWidth === innerWidth) return;
+    viewportWidth = innerWidth;
     // Bound rendering cost independently of a Retina display's device pixel ratio.
     const scale = Math.min(1, 1440 / innerWidth);
     width = Math.round(innerWidth * scale); height = Math.round(innerHeight * scale);
@@ -148,6 +151,9 @@
       pause.textContent = paused ? "Resume aurora" : "Pause aurora";
       sync();
     });
+  }
+  if (touch) {
+    addEventListener("scroll", () => { quietUntil = performance.now() + 160; }, { passive: true });
   }
   addEventListener("resize", resize, { passive: true });
   document.addEventListener("visibilitychange", sync);

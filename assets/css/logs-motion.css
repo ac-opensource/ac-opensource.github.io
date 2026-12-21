@@ -184,6 +184,15 @@ html[data-logs-theme="dark"] {
   .galaxy-list--compact .galaxy-entry:nth-child(even of :not([hidden]))::after { content: none; }
 }
 
+@media screen and (pointer: coarse) {
+  .galaxy-hero[data-galaxy-activity="running"] .galaxy-node { will-change: translate; }
+}
+
+@media screen and (max-width: 767px) {
+  .galaxy-intro__lede { margin-top: 1.5rem; }
+  .galaxy-tuner--console { margin-top: 1.75rem; }
+}
+
 @media screen and (min-width: 481px) and (max-width: 767px) {
   .galaxy-copy { padding-inline: 4.25rem; }
   .galaxy-playback { margin-inline: 4.25rem; }

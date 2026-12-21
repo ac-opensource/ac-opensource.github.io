@@ -6,6 +6,7 @@
   const controls = voyage.querySelector(".flight-window");
   const links = [...voyage.querySelectorAll("nav a")];
   const sections = links.map(link => voyage.querySelector(link.hash));
+  const touch = matchMedia("(pointer: coarse)");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = value => Math.max(0, Math.min(1, value));
   const mix = (a, b, t) => a + (b - a) * t;
@@ -102,24 +103,32 @@
     paint("--pan", (x - launch.x) + "px " + (y - launch.y) + "px");
     paint("--zoom", zoom);
     paint("--pin", Math.max(0, -offset - height) + "px");
-    paint("--ink-light", 1 - smooth(.035, .28, t));
+    paint("--ink-light", 1 - smooth(.035, touch.matches ? .20 : .28, t));
     paint("--core-light", 1 - smooth(.16, .38, t));
     paint("--sculpture-light", 1 - smooth(.23, .42, t));
     paint("--ring-light", 1 - smooth(.21, .56, t));
-    paint("--index-light", 1 - smooth(.43, .57, t));
-    paint("--night", smooth(.045, .36, t));
-    paint("--center", x + "px " + y + "px");
-    paint("--reach", (smooth(.08, .49, t) * 182 - 80) + "%");
+    paint("--index-light", 1 - (touch.matches ? smooth(.09, .22, t) : smooth(.43, .57, t)));
+    paint("--night", smooth(.045, touch.matches ? .305 : .36, t));
+    if (touch.matches) {
+      const extent = Math.hypot(width, height) / Math.min(width, height);
+      const spread = mix(.48, extent * 3.3, smooth(.07, .49, t));
+      paint("--bloom", `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${spread})`);
+    } else {
+      paint("--center", x + "px " + y + "px");
+      paint("--reach", (smooth(.08, .49, t) * 182 - 80) + "%");
+    }
     dashboard.toggleAttribute("data-dark-index", t > .32);
     dashboard.toggleAttribute("data-departed", t > .26);
     dashboard.toggleAttribute("data-zooming", t > .045);
-    dashboard.toggleAttribute("data-index-away", t > .54);
+    dashboard.toggleAttribute("data-index-away", t > (touch.matches ? .21 : .54));
+    dashboard.toggleAttribute("data-map-away", t >= .56);
     canvas.style.setProperty("--starlight", smooth(.115, .42, t));
   }
 
   let canvas = voyage.querySelector("#sky");
   let layout, draw, frame, previousView, position, previousTime;
   const elements = sections.map(section => ({
+    plane: section.querySelector(".flight-plane"),
     copy: section.querySelector(".copy"),
     art: section.querySelector(".art, .location")
   }));
@@ -136,8 +145,8 @@
 
   function prepareField() {
     draw = null;
-    import("./intro.js?v=20261219-orbit3").then(({ createField }) => {
-      draw = createField(canvas, smooth, fallback);
+    import("./intro.js?v=20261220-touch1").then(async ({ createField }) => {
+      draw = await createField(canvas, smooth, fallback, touch.matches);
       previousView = null;
       requestRender();
     }).catch(error => {
@@ -146,7 +155,8 @@
   }
 
   function place(element, transform, light) {
-    element.style.setProperty("--pose", transform);
+    if (!light && element.style.getPropertyValue("--light") === "0") return;
+    element.style.setProperty("--pose", light ? transform : "none");
     element.style.setProperty("--light", light);
     element.toggleAttribute("data-distant", light < .1);
   }
@@ -163,12 +173,12 @@
     const docked = flying && stage && offset < 0;
     dashboard?.toggleAttribute("data-docked", Boolean(docked));
     const entering = docked && scrollY > layout.launch.start;
-    if (entering && !dashboard.hasAttribute("data-approach")) {
+    if (entering && !layout.launch.snapshot) {
       layout.launch = launchGeometry();
     }
     dashboard?.toggleAttribute("data-approach", Boolean(entering));
     if (draw === undefined && (!stage || scrollY > 0)) prepareField();
-    if ((stage && !scrollY) || (offset < -height - 1 && !entering)) {
+    if ((docked && !entering) || (!flying && offset < -height - 1)) {
       previousView = null;
       position = undefined;
       return;
@@ -179,15 +189,19 @@
     }
     const elapsed = Math.min(64, now - previousTime);
     previousTime = now;
+    const previousPosition = position;
     const moving = flying && position != null && Math.abs(target - position) < 1.1;
-    position = moving ? mix(position, target, 1 - Math.exp(-elapsed / 76)) : target;
+    position = moving && !touch.matches ? mix(position, target, 1 - Math.exp(-elapsed / 76)) : target;
     if (entering) position = Math.max(target - .12, Math.min(target + .12, position, 0));
     if (Math.abs(position - target) < .00035) position = target;
     const active = Math.max(0, Math.round(position));
-    links.forEach((link, i) => {
-      if (i === active) link.setAttribute("aria-current", "step");
-      else link.removeAttribute("aria-current");
-    });
+    if (active !== layout.active) {
+      links.forEach((link, i) => {
+        if (i === active) link.setAttribute("aria-current", "step");
+        else link.removeAttribute("aria-current");
+      });
+      layout.active = active;
+    }
     voyage.style.setProperty("--progress", Math.max(0, position) / (sections.length - 1));
 
     const t = entering ? clamp(1 + position / .46) : 1;
@@ -197,42 +211,42 @@
       controls.toggleAttribute("data-entering", arrival < .1);
       elements.forEach(({ copy, art }, i) => {
         const d = position - i;
-        const lift = offset - stops[i];
         const opacity = arrival * smooth(-.5, -.18, d) * (1 - smooth(.16, .48, d));
         const drift = d > 0 ? d * height * .34 : Math.max(-12, d * height * .1);
-        place(copy, "translateY(" + (lift - drift) + "px)", opacity);
+        place(copy, touch.matches ? "none" : "translateY(" + -drift + "px)", opacity);
         if (!art) return;
         if (i === sections.length - 1) {
-          place(art, "translateY(" + lift + "px)", opacity);
+          place(art, "none", opacity);
           return;
         }
         const moon = art.classList.contains("moon");
+        const light = smooth(moon ? -1.2 : -.86, -.17, d) * (1 - smooth(.19, moon ? .9 : .54, d));
+        if (!light) return place(art, "none", 0);
         const distance = Math.max(-1.2, Math.min(d, .78));
         const near = Math.max(0, distance - .22);
         const far = Math.min(0, distance + .22);
         const scale = Math.exp(moon ? distance * 2.05 : .18 * distance - 6 * far * far + 4 * near * near);
         const dx = (scale - 1) * width * (i === 2 ? -.19 : .16);
-        const dy = lift - (scale - 1) * height * (moon ? .28 : .095);
-        const light = smooth(moon ? -1.2 : -.86, -.17, d) * (1 - smooth(.19, moon ? .9 : .54, d));
+        const dy = (1 - scale) * height * (moon ? .28 : .095);
         const label = smooth(-.44, -.19, d) * (1 - smooth(.19, .38, d));
         art.style.setProperty("--label", moon ? 1 - smooth(.03, .14, Math.abs(d)) : label);
         place(art, "translate(" + dx + "px," + dy + "px) scale(" + scale + ")", light);
       });
-      const remaining = 4 - position;
-      const rise = offset - stops.at(-1) + remaining * height * .66;
-      voyage.style.setProperty("--horizon", "translateY(" + rise + "px) scale(" + (1 + remaining * .22) + ")");
-      voyage.style.setProperty("--daylight", smooth(2.95, 3.95, position));
+      const remaining = Math.min(1.05, 4 - position);
+      const rise = remaining * height * .66;
+      elements.at(-1).plane.style.setProperty("--horizon", "translateY(" + rise + "px) scale(" + (1 + remaining * .22) + ")");
+      elements.at(-1).plane.style.setProperty("--daylight", smooth(2.95, 3.95, position));
     }
 
     if (!flying && previousView) return;
     const view = camera(flying ? position : 0, width, height);
     if (entering) approach(view, offset, t);
-    const delta = moving && previousView && position !== target
+    const delta = moving && previousView && position !== previousPosition && elapsed > 0
       ? view.eye.map((v, i) => (v - previousView.eye[i]) * Math.min(1, 20 / elapsed))
       : null;
     draw?.(layout, view, delta);
     previousView = view;
-    if (position !== target) requestRender();
+    if (position !== target || delta) requestRender();
   }
 
   function requestRender() {
@@ -244,10 +258,11 @@
     dashboard?.removeAttribute("data-docked");
     if (!voyage.offsetHeight) return;
     const { width, height } = canvas.getBoundingClientRect();
-    const dpr = Math.min(devicePixelRatio, 1.75, Math.sqrt(3200000 / (width * height)));
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    const flying = !reduced.matches && sections.every(section => section.offsetHeight <= height + 2);
+    if (touch.matches) voyage.style.setProperty("--view", height + "px");
+    const dpr = Math.min(devicePixelRatio, touch.matches ? 1.35 : 1.75, Math.sqrt(3200000 / (width * height)));
+    if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+    if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
+    const flying = !reduced.matches && elements.every(({ plane }) => plane.offsetHeight <= height + 2);
     voyage.classList.toggle("reading", !flying);
     voyage.classList.toggle("flying", flying);
     const stops = sections.map(section => section.offsetTop);
@@ -290,7 +305,13 @@
     });
   });
   window.addEventListener("scroll", requestRender, { passive: true });
-  window.addEventListener("resize", measure);
+  function resize() {
+    if (touch.matches && layout?.width === innerWidth && Math.abs(innerHeight - layout.height) < layout.height * .24) return;
+    voyage.style.removeProperty("--view");
+    measure();
+  }
+  window.addEventListener("resize", resize);
+  touch.addEventListener("change", resize);
   window.addEventListener("pageshow", event => {
     if (event.persisted) measure();
     if (document.body.classList.contains("intro-page")) document.documentElement.classList.add("ready");
@@ -298,7 +319,8 @@
   reduced.addEventListener("change", measure);
   if ("ResizeObserver" in window) {
     const observer = new ResizeObserver(measure);
-    sections.forEach(section => observer.observe(section));
+    elements.forEach(({ plane }) => observer.observe(plane));
+    if (dashboard) observer.observe(dashboard);
   }
   document.fonts.ready.then(measure);
   measure();

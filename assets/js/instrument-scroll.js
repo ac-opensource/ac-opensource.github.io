@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const touch = matchMedia("(pointer: coarse)");
+  let width = innerWidth, viewport = innerHeight;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const clamp = t => Math.min(1, Math.max(0, t));
   const tracks = [];
@@ -67,13 +69,17 @@
 
   const routes = [...document.querySelectorAll(".lost-signal__routes a")];
   let pointed = null;
-  add(".lost-signal__sky", () => {
+  add(".lost-signal__sky", (_, height) => {
     const selected = routes.indexOf(pointed || document.activeElement);
     if (selected >= 0) return (selected + 1) / routes.length;
-    return scrollY / Math.max(120, document.documentElement.scrollHeight - innerHeight);
+    return scrollY / Math.max(120, document.documentElement.scrollHeight - height);
   }, true);
   for (const link of routes) {
-    link.addEventListener("pointerenter", () => { pointed = link; schedule(); });
+    link.addEventListener("pointerenter", event => {
+      if (event.pointerType === "touch") return;
+      pointed = link;
+      schedule();
+    });
     link.addEventListener("pointerleave", () => { pointed = null; schedule(); });
     link.addEventListener("focus", schedule);
     link.addEventListener("blur", schedule);
@@ -87,13 +93,13 @@
     previous = time;
     for (const track of tracks) {
       const bounds = track.element.getBoundingClientRect();
-      const t = clamp(track.progress(bounds, innerHeight));
+      const t = clamp(track.progress(bounds, viewport));
       track.target = track.linear ? t : t * t * (3 - 2 * t);
     }
     for (const track of tracks) {
       if (track.value === track.target) continue;
       const distance = track.target - track.value;
-      if (track.value === null || Math.abs(distance) < .001) track.value = track.target;
+      if (touch.matches || track.value === null || Math.abs(distance) < .001) track.value = track.target;
       else {
         track.value += distance * blend;
         schedule();
@@ -113,7 +119,12 @@
     schedule();
   }
   window.addEventListener("scroll", schedule, { passive: true });
-  window.addEventListener("resize", schedule);
+  window.addEventListener("resize", () => {
+    if (touch.matches && width === innerWidth) return;
+    width = innerWidth;
+    viewport = innerHeight;
+    schedule();
+  });
   window.addEventListener("pageshow", reset);
   document.addEventListener("visibilitychange", reset);
   reduced.addEventListener("change", reset);

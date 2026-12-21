@@ -42,7 +42,7 @@
     return blend(family.end, family.mid, heat / 0.3);
   };
 
-  function create({ canvas, nova, hint, idleHint, compact = () => false }) {
+  function create({ canvas, nova, hint, idleHint, touch = false, compact = () => false }) {
     const context = canvas?.getContext("2d", { alpha: true });
     if (!context || !nova) return null;
     const hero = nova.closest(".work-hero");
@@ -69,7 +69,8 @@
       height = Math.max(1, bounds.height);
       unit = Math.max(1, art.width);
       // Sparks are motion-blurred streaks, so a modest backing store stays crisp enough.
-      const ratio = Math.min(devicePixelRatio || 1, 1.25, Math.sqrt(1200000 / (width * height)));
+      const budget = touch ? 262144 : 1200000;
+      const ratio = Math.min(devicePixelRatio || 1, 1.25, Math.sqrt(budget / (width * height)));
       const backingWidth = Math.max(1, Math.round(width * ratio));
       const backingHeight = Math.max(1, Math.round(height * ratio));
       if (canvas.width !== backingWidth || canvas.height !== backingHeight) {
@@ -525,7 +526,7 @@
         if (!detonated && age >= DETONATE) {
           detonated = true;
           canvas.dataset.state = "detonated";
-          strike();
+          if (!touch) strike();
         }
         clear();
         const x = width * 0.501;

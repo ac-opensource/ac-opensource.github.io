@@ -16,6 +16,9 @@ body.article-aurora-page {
   isolation: isolate;
 }
 .article-aurora { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; filter: invert(1) hue-rotate(180deg); opacity: .46; }
+@media (pointer: coarse) {
+  .article-aurora { height: 100lvh; }
+}
 body.article-aurora-page #site-topbar { background: rgba(250, 249, 244, .94); }
 .article-aurora-page #site-topbar a,
 .article-aurora-page footer a { color: var(--article-muted); }

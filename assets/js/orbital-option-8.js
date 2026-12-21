@@ -52,6 +52,7 @@
   ]);
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const motionIsReduced = () => reducedMotionQuery.matches;
+  const touch = window.matchMedia("(pointer: coarse)");
   const shortQuery = window.matchMedia("(orientation: landscape) and (max-height: 560px) and (max-width: 1000px)");
   const phoneQuery = window.matchMedia("(max-width: 767px)");
   const readingFlowQuery = window.matchMedia("(max-width: 1100px), (max-height: 800px)");
@@ -108,6 +109,7 @@
     paused: false,
     cameraHeld: false,
     offscreen: false,
+    inFlight: false,
     drag: null,
     cometKey: null,
     cometAwaitingPointerExit: new Set(),
@@ -584,7 +586,7 @@
 
   const shouldAnimate = () => (
     !state.reduced && !state.paused && !state.cameraHeld &&
-    state.phase !== "dismissing" && !document.hidden && !state.offscreen
+    state.phase !== "dismissing" && !document.hidden && !state.offscreen && !state.inFlight
   );
 
   const easedOrbitRate = (profile, delta) => {
@@ -624,7 +626,7 @@
   };
 
   const syncMotion = () => {
-    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden || state.offscreen ? "idle" : "active";
+    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden || state.offscreen || state.inFlight ? "idle" : "active";
     root.dataset.motion = state.reduced ? "reduced" : (state.paused ? "paused" : "active");
     motionToggle.setAttribute("aria-disabled", String(state.reduced));
     motionToggle.setAttribute("aria-pressed", String(state.paused));
@@ -1189,7 +1191,7 @@
     const point = nodePoint(node);
     state.drag = {
       active: false,
-      basis: measureDragBasis(node, point),
+      basis: null,
       key,
       node,
       point,
@@ -1200,7 +1202,7 @@
       startPoint: point,
     };
     state.held.add(key);
-    node.classList.add("is-grabbed");
+    if (event.pointerType !== "touch") node.classList.add("is-grabbed");
     try { node.setPointerCapture(event.pointerId); } catch (_error) { /* Synthetic pointers may not be capturable. */ }
   };
 
@@ -1210,11 +1212,13 @@
     const clientX = event.clientX - drag.startClientX;
     const clientY = event.clientY - drag.startClientY;
     if (!drag.active && Math.hypot(clientX, clientY) < (event.pointerType === "touch" ? 12 : 8)) return;
+    if (!drag.active && event.pointerType === "touch" && Math.abs(clientY) >= Math.abs(clientX)) return;
+    drag.basis ??= measureDragBasis(drag.node, drag.point);
     drag.active = true;
     event.preventDefault();
     event.stopPropagation();
     clearPreview();
-    drag.node.classList.add("is-dragging");
+    drag.node.classList.add("is-grabbed", "is-dragging");
     drag.node.setAttribute("aria-grabbed", "true");
     root.dataset.dragging = drag.key;
     const delta = pointerDeltaToPlane(drag.basis, clientX, clientY);
@@ -1303,7 +1307,8 @@
     node.addEventListener("pointerup", (event) => finishNodeDrag(event));
     node.addEventListener("pointercancel", (event) => finishNodeDrag(event, { cancelled: true }));
     node.addEventListener("lostpointercapture", (event) => finishNodeDrag(event, { cancelled: true }));
-    node.addEventListener("pointerenter", () => {
+    node.addEventListener("pointerenter", event => {
+      if (event.pointerType === "touch") return;
       if (!state.cometAwaitingPointerExit.has(key)) state.held.add(key);
       showPreview(key, node);
     });
@@ -1340,7 +1345,9 @@
       }
       else selectFacet(key, { opener: control });
     });
-    control.addEventListener("pointerenter", () => showPreview(key, nodeByKey.get(key)));
+    control.addEventListener("pointerenter", event => {
+      if (event.pointerType !== "touch") showPreview(key, nodeByKey.get(key));
+    });
     control.addEventListener("pointerleave", clearPreview);
     control.addEventListener("focus", () => showPreview(key, nodeByKey.get(key)));
     control.addEventListener("blur", clearPreview);
@@ -1465,12 +1472,16 @@
   };
   // Responsive detail flow can resize the underlying rig without a window
   // resize. Keep its parametric coordinates tied to the actual plane size.
-  if ("ResizeObserver" in window) new ResizeObserver(scheduleResize).observe(plane);
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(scheduleResize).observe(plane);
+    shortQuery.addEventListener("change", scheduleResize);
+    phoneQuery.addEventListener("change", scheduleResize);
+    compactQuery.addEventListener("change", scheduleResize);
+  } else window.addEventListener("resize", scheduleResize, { passive: true });
   cameraRig.addEventListener("transitionend", (event) => {
     if (event.target === cameraRig && event.propertyName === "transform") scheduleResize();
   });
   document.fonts?.ready.then(scheduleResize);
-  window.addEventListener("resize", scheduleResize, { passive: true });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) cancelNodeDrag();
     syncMotion();
@@ -1508,6 +1519,24 @@
   restoreFromLocation();
 
   const voyage = document.querySelector(".voyage");
+  const dashboard = root.closest("#dashboard");
+  if (voyage && dashboard) {
+    let scrollTimer;
+    const syncFlight = () => {
+      const approaching = dashboard.hasAttribute("data-approach") && (touch.matches || dashboard.hasAttribute("data-map-away"));
+      const inFlight = Boolean(scrollTimer) || approaching;
+      if (state.inFlight === inFlight) return;
+      state.inFlight = inFlight;
+      syncMotion();
+    };
+    new MutationObserver(syncFlight).observe(dashboard, { attributeFilter: ["data-approach", "data-map-away"] });
+    window.addEventListener("scroll", () => {
+      if (!touch.matches || state.phase !== "overview" || state.offscreen) return;
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => { scrollTimer = 0; syncFlight(); }, 160);
+      syncFlight();
+    }, { passive: true });
+  }
   if (voyage && "IntersectionObserver" in window) {
     new IntersectionObserver(([entry]) => {
       state.offscreen = entry.intersectionRatio < .001;

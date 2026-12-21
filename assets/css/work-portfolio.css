@@ -2826,10 +2826,13 @@ body {
     clip-path: none !important;
     transform: none !important;
   }
+}
 
+@media (prefers-reduced-motion: reduce), (pointer: coarse) {
   .work-case,
   .work-public-card,
   .work-archive-card,
+  .work-archive-card__media img,
   .work-device,
   .work-openpay-stage img,
   .work-button,

@@ -147,6 +147,86 @@ async function checkInstruments(page) {
   await page.waitForFunction(x => Math.abs(document.querySelector(".lost-signal__probe").getBoundingClientRect().left - x) > 10, probe.x);
 }
 
+async function checkTouchScrolling(page, engine) {
+  await visit(page, "/");
+  await page.locator(".voyage.flying").waitFor({ state: "attached" });
+  if (engine === chromium) {
+    const client = await page.context().newCDPSession(page);
+    const target = await page.locator('[data-orbit-object="about"] .node-label').boundingBox();
+    const x = Math.round(target.x + target.width / 2);
+    const y = Math.round(target.y + target.height / 2);
+    const touch = (type, offset) => client.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x, y: y - offset, id: 1 }]
+    });
+    await page.evaluate(() => addEventListener("scrollend", () => { window.swipeEnded = true; }, { once: true }));
+    await touch("touchStart", 0);
+    for (let dy = 16; dy <= 240; dy += 16) await touch("touchMove", dy);
+    await touch("touchEnd");
+    await page.waitForFunction(() => window.swipeEnded && scrollY > 100 && !document.querySelector("[data-dragging]"));
+    await client.detach();
+  }
+  await scroll(page, await page.locator(".voyage").evaluate(el => el.offsetTop + 20));
+  await page.waitForFunction(() => document.querySelector(".flight-window [aria-current]")?.hash === "#start");
+  const positions = await page.evaluate(async () => {
+    const text = document.querySelector("#start .copy");
+    const top = () => text.getBoundingClientRect().top;
+    const before = top();
+    scrollBy({ top: 64, behavior: "instant" });
+    const during = top();
+    await new Promise(requestAnimationFrame);
+    return [before, during, top()];
+  });
+  assert(Math.max(...positions) - Math.min(...positions) < 1, "The chapter moved with the page before the next animation frame.");
+  await checkToolbar(page, "#start .copy");
+  await page.locator('.flight-window a[href="#writing"]').tap();
+  await page.waitForFunction(() => document.querySelector(".flight-window [aria-current]")?.hash === "#writing"
+    && Math.abs(document.querySelector("#writing").getBoundingClientRect().top) < 2);
+  assert(await page.locator(".posts a").first().evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), "The writing link is covered by another chapter.");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => document.querySelector(".voyage.reading") &&
+    document.querySelector("#writing .copy").getBoundingClientRect().top > document.querySelector("#work .copy").getBoundingClientRect().bottom);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  await visit(page, "/blog/");
+  await page.locator('#galaxy-field[data-ready="true"]').waitFor();
+  await checkToolbar(page, ".galaxy-entry");
+  await visit(page, "/blog/2024-11-02-sunrise-trail-runs.html");
+  await checkToolbar(page, ".article-region__body");
+  await visit(page, "/signals.html");
+  await scroll(page, 460);
+  await page.waitForFunction(() => [...document.querySelectorAll(".signals-lifecycle li")].some(el => {
+    const t = Number(el.style.getPropertyValue("--passage"));
+    return t > 0 && t < 1;
+  }));
+  await checkToolbar(page, ".signals-lifecycle");
+}
+
+async function checkToolbar(page, selector) {
+  const viewport = page.viewportSize();
+  const sample = () => page.evaluate(async selector => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      top: Math.round(document.querySelector(selector).getBoundingClientRect().top),
+      scrollHeight: document.documentElement.scrollHeight,
+      progress: [...document.querySelectorAll(".signals-lifecycle li")].map(el => el.style.getPropertyValue("--passage"))
+    };
+  }, selector);
+  const before = await sample();
+  await page.evaluate(() => {
+    window.canvasResizes = 0;
+    const observer = new MutationObserver(records => { window.canvasResizes += records.length; });
+    document.querySelectorAll("canvas").forEach(canvas => observer.observe(canvas, { attributeFilter: ["width", "height"] }));
+  });
+  for (const height of [viewport.height + 64, viewport.height]) {
+    await page.setViewportSize({ ...viewport, height });
+    assert.deepEqual(await sample(), before, `Toolbar height shifted ${selector}.`);
+  }
+  assert.equal(await page.evaluate(() => window.canvasResizes), 0, `Toolbar height reset the canvas near ${selector}.`);
+}
+
 async function main() {
   const app = express().use(express.static(path.join(__dirname, "..", "dist")));
   const server = await new Promise(resolve => {
@@ -170,6 +250,14 @@ async function main() {
           await page.close();
           console.log(engine.name(), viewport.width, "route motion passed");
         }
+        const phone = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+        phone.setDefaultTimeout(10000);
+        const errors = [];
+        phone.on("pageerror", error => errors.push(error.message));
+        await checkTouchScrolling(phone, engine);
+        assert.deepEqual(errors, []);
+        await phone.close();
+        console.log(engine.name(), "touch scrolling and mobile toolbar passed");
       } finally {
         await browser.close();
       }

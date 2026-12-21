@@ -250,6 +250,15 @@ html[data-universe-flight]::view-transition-new(universe-site-header) {
   view-transition-name: universe-site-header;
 }
 
+@media (pointer: coarse) {
+  :root body #site-topbar, body .signals-topbar {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--search-paper, var(--universe-canvas, #faf9f4));
+  }
+  :root body[data-universe-region="article"].article-debrief-page #site-topbar { background-color: var(--article-canvas); }
+}
+
 [data-universe-sky] {
   display: block;
 }

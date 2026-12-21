@@ -38,6 +38,7 @@
   const entryHeadingTag = elements.list.closest("[data-galaxy-group]") ? "h4" : "h3";
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const touch = window.matchMedia("(pointer: coarse)");
   const mobileLayout = window.matchMedia("(max-width: 760px)");
   const categoryColors = Object.freeze({
     hobby: "#5887c9",
@@ -109,6 +110,7 @@
     width: 0
   };
   const LABEL_LAYOUT_SECONDS = 1.5;
+  const MOBILE_APPROACH = 0.48;
   const FORMATION_SECONDS = 5; // spinRate() in the shader assumes 5 s
 
   const normalize = (value) => String(value || "").trim().toLocaleLowerCase("en-US");
@@ -1113,19 +1115,22 @@
     const current = canvasState.approach;
     const distance = canvasState.field.radiusY * 1.65;
     const start = canvasState.approachStart;
-    const target = smoothstep(start, start + distance, window.scrollY);
+    const target = smoothstep(start, start + distance, window.scrollY) * (mobileLayout.matches ? MOBILE_APPROACH : 1);
     if (reducedMotion.matches || canvasState.merger.target) {
       canvasState.approach = 0;
     } else if (!canvasState.paused && !state.selected && delta) {
-      const next = current + (target - current) * (1 - Math.exp(-delta * 12));
+      const next = touch.matches ? target : current + (target - current) * (1 - Math.exp(-delta * 12));
       canvasState.approach = Math.abs(target - next) < 0.001 ? target : next;
     }
-    if (current === canvasState.approach) return;
+    if (current === canvasState.approach) {
+      if (touch.matches) canvasState.approachDirection = 0;
+      return;
+    }
     elements.core.parentElement.style.transform = `translate(-50%, -50%) scale(${1 + canvasState.approach * 0.85})`;
-    const direction = Math.sign(target - canvasState.approach);
+    const direction = Math.sign(target - (touch.matches ? current : canvasState.approach));
     const turn = direction !== canvasState.approachDirection;
     canvasState.approachDirection = direction;
-    if (!canvasState.merger.target && (turn || Math.abs(canvasState.approach - canvasState.labelApproach) > 0.1)) {
+    if (!mobileLayout.matches && !canvasState.merger.target && (turn || Math.abs(canvasState.approach - canvasState.labelApproach) > 0.1)) {
       scheduleLabelCollisions();
     }
   }
@@ -1136,7 +1141,9 @@
     const delta = canvasState.lastDraw && shouldAnimateGalaxy() && (!window.UniversePerspective || document.documentElement.dataset.universePerspective === "ready")
       ? Math.min(0.1, Math.max(0, (time - canvasState.lastDraw) / 1000)) : 0;
     canvasState.lastDraw = time;
-    canvasState.elapsed += delta;
+    const mobileOrbit = mobileLayout.matches && canvasState.formation === 1 && !canvasState.merger.target;
+    if (!mobileOrbit) canvasState.elapsed += delta;
+    else if (!canvasState.approachDirection) canvasState.elapsed += delta * 0.3;
     if (canvasState.formation < 1) setFormation(canvasState.formation + delta / FORMATION_SECONDS);
     if (canvasState.release < 1) canvasState.release = Math.min(1, canvasState.release + delta / 1.4);
     updateApproach(delta);
@@ -1238,6 +1245,10 @@
 
   function animateGalaxy(time) {
     canvasState.animationFrame = 0;
+    if (reducedMotion.matches) {
+      syncMotionPreference();
+      return;
+    }
     if (!shouldAnimateGalaxy()) return;
     drawGalaxy(time);
     canvasState.animationFrame = window.requestAnimationFrame(animateGalaxy);
@@ -1251,6 +1262,11 @@
   function stopGalaxy() {
     window.cancelAnimationFrame(canvasState.animationFrame);
     canvasState.animationFrame = 0;
+  }
+
+  function syncMotionPreference() {
+    if (reducedMotion.matches) completeFormation();
+    syncGalaxyActivity();
   }
 
   function syncGalaxyActivity({ drawStaticFrame = true } = {}) {
@@ -1444,15 +1460,18 @@
     const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
     // Check the same orbital clock at the next layout pass, without measuring on every frame.
     const orbiting = !canvasState.merger.target && canvasState.formation >= 0.9 && shouldAnimateGalaxy();
+    const mobileOrbit = orbiting && mobileLayout.matches;
     canvasState.labelApproach = canvasState.approach;
-    const nextApproach = Math.max(0, Math.min(1, canvasState.approach + canvasState.approachDirection * 0.14));
-    const nextTime = canvasState.elapsed + (canvasState.approachDirection ? 0.25 : LABEL_LAYOUT_SECONDS);
+    const nextApproach = mobileOrbit ? MOBILE_APPROACH : Math.max(0, Math.min(1, canvasState.approach + canvasState.approachDirection * 0.14));
+    const interval = canvasState.approachDirection ? 0.25 : LABEL_LAYOUT_SECONDS;
+    const nextTime = canvasState.elapsed + (mobileOrbit ? LABEL_LAYOUT_SECONDS / 2 : interval);
     const markers = [...nodeElements.values()]
       .filter((node) => !node.classList.contains("is-muted"))
       .map((node, index) => {
-        const rect = node.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
+        const near = mobileOrbit ? nodePosition(index, posts.length, nextTime, 0) : null;
+        const rect = near ? null : node.getBoundingClientRect();
+        const centerX = near ? fieldRect.left + fieldRect.width * near.x / 100 : rect.left + rect.width / 2;
+        const centerY = near ? fieldRect.top + fieldRect.height * near.y / 100 : rect.top + rect.height / 2;
         const next = orbiting ? nodePosition(index, posts.length, nextTime, nextApproach) : null;
         const nextX = next ? fieldRect.left + fieldRect.width * next.x / 100 : centerX;
         const nextY = next ? fieldRect.top + fieldRect.height * next.y / 100 : centerY;
@@ -1468,6 +1487,8 @@
       const labelWidth = labelRect.width;
       const labelHeight = labelRect.height;
       const current = node.dataset.labelSide || "right";
+      const previousX = mobileOrbit && parseFloat(label.style.getPropertyValue("--label-nudge-x"));
+      const previousY = mobileOrbit && parseFloat(label.style.getPropertyValue("--label-nudge-y"));
       const alternatives = [current, "right", "left", "above", "below"].filter((side, index, values) => values.indexOf(side) === index);
       const candidates = [];
       let nearby = 0;
@@ -1507,16 +1528,20 @@
             left: left + nextX - centerX, right: rect.right + nextX - centerX,
             top: top + nextY - centerY, bottom: rect.bottom + nextY - centerY
           } : rect;
+          if (mobileOrbit && (nextRect.left < fieldRect.left + 6 || nextRect.right > fieldRect.right - 6
+            || nextRect.top < fieldRect.top + 6 || nextRect.bottom > fieldRect.bottom - 6)) return;
           if (markers.some((marker) => marker.node !== node && (
             coversMarker(rect, marker.centerX, marker.centerY, 8)
-            || (orbiting && coversMarker(nextRect, marker.nextX, marker.nextY, 6))
+            || (orbiting && coversMarker(nextRect, marker.nextX, marker.nextY, mobileOrbit ? 8 : 6))
           ))) return;
           const sideCost = side === current ? 0 : 5;
           const detachment = Math.max(0, Math.abs(nudge) - labelLength / 2);
           const cost = sideCost + Math.abs(nudge) * 0.06 + gap * 0.45 + detachment * 0.4;
           if (cost <= 10) nearby += 1;
+          const change = Number.isFinite(previousX) && Number.isFinite(previousY)
+            ? Math.abs(previousX - nudgeX) + Math.abs(previousY - nudgeY) + sideCost * 10 : 0;
           candidates.push({
-            cost,
+            cost: cost + change * 0.5,
             nextRect,
             nudgeX,
             nudgeY,
@@ -1538,8 +1563,8 @@
       .filter(Boolean)
       .sort((left, right) => left.nearby - right.nearby || right.minutes - left.minutes);
 
-    const candidateOverlap = (a, b) => overlapArea(a.rect, b.rect, 2)
-      + (orbiting ? overlapArea(a.nextRect, b.nextRect, 1) : 0);
+    const candidateOverlap = (a, b) => overlapArea(a.rect, b.rect, mobileOrbit ? 4 : 2)
+      + (orbiting ? overlapArea(a.nextRect, b.nextRect, mobileOrbit ? 4 : 1) : 0);
     let placements = [];
     let bestPeak = Infinity;
     const order = descriptors.filter((descriptor) => descriptor.candidates.length);
@@ -2295,6 +2320,12 @@
       event.preventDefault();
     });
     window.addEventListener("resize", () => {
+      if (elements.hero.offsetWidth === canvasState.width && elements.hero.offsetHeight === canvasState.height
+        && Math.min(window.devicePixelRatio || 1, canvasState.budget.dpr) === canvasState.dpr) {
+        if (canvasState.formation < 0.9) scheduleLabelCollisions({ updateFocus: true });
+        else if (state.selected) positionFocus();
+        return;
+      }
       resizeCanvas();
       syncCategoryRailAffordance();
     }, { passive: true });
@@ -2314,10 +2345,7 @@
       updateBookmarkControls();
       render();
     });
-    reducedMotion.addEventListener?.("change", () => {
-      if (reducedMotion.matches) completeFormation();
-      syncGalaxyActivity();
-    });
+    reducedMotion.addEventListener?.("change", syncMotionPreference);
     // Page choreography (logs-motion.js) asks for a formation replay on arrival.
     elements.hero.addEventListener("galaxy:form", beginFormation);
   }

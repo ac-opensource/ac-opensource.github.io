@@ -11,13 +11,14 @@
   // same flight across the two documents and hand off in open space.
 
   const root = document.documentElement;
+  const touch = window.matchMedia("(pointer: coarse)");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const ARRIVAL_KEY = "ac.universe-perspective.v1";
   const RECORD_VERSION = 13;
   const MOTION_MODEL = "cosmic-camera";
   const PATH_MODEL = "spatial-zoom-orbit";
   const MAX_ARRIVAL_AGE = 8000;
-  const STYLE_HREF = "/assets/css/universe-perspective-navigation.css?v=20261111-spatial6";
+  const STYLE_HREF = "/assets/css/universe-perspective-navigation.css?v=20261220-touch1";
   const RHO = 2.2;
   const IRIS_MS = 180;
   const IRIS_CLOSE = 0.72;
@@ -1420,7 +1421,7 @@
   function createSky(canvas, { dpr = 1 } = {}) {
     const context = canvas?.getContext?.("2d");
     if (!context) return null;
-    const ratio = clamp(dpr, 1, 1.75);
+    const ratio = clamp(dpr, 1, touch.matches ? 1.25 : 1.75);
     let width = 0;
     let height = 0;
     let base = 1;
@@ -2842,7 +2843,7 @@
     const kinds = new Set([currentDestination().landmark.kind, "orbital", "supernova", "nebula", "galaxy"]);
     try { prepareLandmarks([...kinds]); prepareNebulaVolume(); prepareSolidField(); } catch (_error) { /* rendered lazily instead */ }
   }
-  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(warmSprites, { timeout: 2500 });
+  if (!touch.matches && typeof window.requestIdleCallback === "function") window.requestIdleCallback(warmSprites, { timeout: 2500 });
 
   window.UniversePerspective = Object.freeze({
     snapshot() {

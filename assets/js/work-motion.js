@@ -8,6 +8,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const forced = matchMedia("(forced-colors: active)");
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
+  const touch = matchMedia("(pointer: coarse)").matches;
   const allowed = () => !reduced.matches && !forced.matches;
   if (!allowed() || navigator.connection?.saveData) return;
 
@@ -55,9 +56,11 @@
 
   let flightFrame = 0;
   let previousTime = 0;
+  let viewportWidth = innerWidth;
+  let viewportHeight = innerHeight;
   let depth;
   const follow = (current, target, ease) => {
-    if (current === undefined || Math.abs(target - current) < .0006 || Math.abs(target - current) > .72) return target;
+    if (touch || current === undefined || Math.abs(target - current) < .0006 || Math.abs(target - current) > .72) return target;
     if (!flightFrame) flightFrame = requestAnimationFrame(drawFlight);
     return current + (target - current) * ease;
   };
@@ -98,19 +101,24 @@
     const elapsed = previousTime ? now - previousTime : 16;
     previousTime = now;
     const ease = 1 - Math.exp(-elapsed / 55);
+    if (!touch || viewportWidth !== innerWidth) {
+      viewportWidth = innerWidth;
+      viewportHeight = innerHeight;
+    }
     const views = new Map();
     active.forEach((_, stage) => views.set(stage, stage.getBoundingClientRect()));
-    if (active.has(nova) || active.has(wallet) || active.has(signals)) {
+    if (!touch && (active.has(nova) || active.has(wallet) || active.has(signals))) {
       const bounds = (stage) => views.get(stage) || stage.getBoundingClientRect();
       traceFront(ease, bounds(nova), bounds(signals).top, bounds(wallet));
     }
     for (const [stage, bounds] of views) {
       if (stage === nova || stage === signals || !bounds.height) continue;
       const mid = bounds.top + bounds.height * .5;
-      const position = (mid - innerHeight * .52) / (innerHeight * .48 + bounds.height * .25);
+      const position = (mid - viewportHeight * .52) / (viewportHeight * .48 + bounds.height * .25);
       const distance = follow(active.get(stage), Math.max(-1, Math.min(position, 1)), ease);
+      if (active.get(stage) === distance) continue;
       active.set(stage, distance);
-      set(stage, "--wm-fold", smooth((distance - .04) / .87));
+      set(stage, "--wm-fold", smooth((distance - .04) / .87) * (touch ? .35 : 1));
       set(stage, "--wm-pass", distance);
       set(stage, "--wm-sweep", smooth((.86 - distance) / 1.32));
     }
@@ -144,8 +152,10 @@
     }
     root.dataset.workMotion = "on";
     stages.forEach((stage) => observer.observe(stage));
-    observer.observe(nova);
-    observer.observe(signals);
+    if (!touch) {
+      observer.observe(nova);
+      observer.observe(signals);
+    }
     window.addEventListener("scroll", scheduleFlight, { passive: true });
     window.addEventListener("resize", scheduleFlight, { passive: true });
     window.addEventListener("pageshow", scheduleFlight);
@@ -157,12 +167,13 @@
   progress.className = "wm-progress";
   progress.setAttribute("aria-hidden", "true");
   document.getElementById("site-topbar")?.append(progress);
-  makeFront();
+  if (!touch) makeFront();
   sync();
   new MutationObserver(() => {
     previousTime = 0;
     if (!paused()) return scheduleFlight();
     stages.forEach((stage) => {
+      if (active.has(stage)) active.set(stage, undefined);
       set(stage, "--wm-fold", 0);
       set(stage, "--wm-pass", 0);
       set(stage, "--wm-sweep", .5);
@@ -173,7 +184,7 @@
   document.fonts?.ready.then(scheduleFlight);
 
   // Pointer light and gallery tilt, eased toward the pointer each frame.
-  const surfaces = Array.from(page.querySelectorAll(".work-case, .work-public-card, .work-cta"));
+  const surfaces = touch ? [] : page.querySelectorAll(".work-case, .work-public-card, .work-cta");
   surfaces.forEach((surface) => {
     const glint = document.createElement("span");
     glint.className = "wm-glint";

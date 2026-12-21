@@ -94,7 +94,8 @@
 }
 .flight-window nav a:is(:hover,:focus-visible,[aria-current]) { color: white; text-shadow: 0 1px 5px black; }
 .flight-window nav a:is(:hover,:focus-visible,[aria-current])::after { background: white; box-shadow: 0 0 12px #b2d9ff; }
-.voyage > section {
+.voyage > section { min-height: var(--view); pointer-events: none; }
+.flight-plane {
   position: relative;
   display: grid;
   min-height: var(--view);
@@ -134,7 +135,7 @@
 .voyage .copy a:last-child { margin-right: 0; }
 .voyage .copy span { font-size: 1.2em; }
 .voyage #start .copy { grid-column: 1 / -1; max-width: 32em; }
-.voyage #writing { grid-template-columns: 50% 47%; }
+.voyage #writing .flight-plane { grid-template-columns: 50% 47%; }
 #writing .copy { grid-column: 2; grid-row: 1; padding-left: 5%; }
 #writing .art { grid-column: 1; grid-row: 1; }
 .art { position: relative; justify-self: center; width: min(85%, 70svh, 730px); aspect-ratio: 5/4; }
@@ -206,7 +207,7 @@
   mask-image: radial-gradient(closest-side, black 83%, transparent 88%);
 }
 .voyage figcaption, .voyage .location { font-size: .64rem; color: #d7e4ff; }
-.landscape, #contact::before {
+.landscape, #contact .flight-plane::before {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -215,7 +216,7 @@
   object-position: 62% 55%;
   mask-image: linear-gradient(transparent, black 36%);
 }
-#contact::before {
+#contact .flight-plane::before {
   content: "";
   z-index: 1;
   background: linear-gradient(to right, #030913e8, #03091300 85%), linear-gradient(transparent 50%, #03091399);
@@ -223,7 +224,7 @@
 .location { position: absolute; right: var(--edge); bottom: 13svh; z-index: 1; }
 #contact .copy { grid-column: 1 / -1; max-width: min(34em, 56%); }
 #contact .landscape { transform-origin: 60% 85%; }
-.voyage #contact::before { pointer-events: none; }
+.voyage #contact .flight-plane::before { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
   html.ready { scroll-behavior: smooth; }
@@ -233,6 +234,7 @@
     z-index: 5;
   }
   #dashboard[data-docked]:not([data-approach]) + .flying { opacity: 0; }
+  #dashboard[data-docked]:not([data-approach]) + .flying * { pointer-events: none; }
   #dashboard [data-phase="overview"] :is(.scene-identity, .scene-controls, .scene-readout, .node-label, .camera-window) {
     transition-property: transform, color;
   }
@@ -274,14 +276,15 @@
   }
   #dashboard[data-approach][data-departed] :is(.scene-identity,.scene-controls,.orbit-node,.orbit-node *, .site-topbar) { pointer-events: none; }
   #dashboard[data-approach][data-index-away] .field-map { pointer-events: none; }
+  #dashboard[data-approach][data-map-away] .camera-window { visibility: hidden; }
   #dashboard[data-approach] + .flying {
     overflow: visible;
     background: transparent;
     pointer-events: none;
   }
-  #dashboard[data-approach] + .flying :is(#sky,.flight-window) {
+  .flying .flight-plane, .flying #sky, .flying .flight-window {
     position: fixed;
-    inset: 0;
+    inset: 0 0 auto;
     margin: 0;
   }
   #dashboard[data-approach] + .flying #sky {
@@ -290,12 +293,31 @@
   }
   #dashboard + .flying .flight-window:not(:focus-within) > * { opacity: var(--arrival); }
   #dashboard + .flying .flight-window[data-entering] a { pointer-events: none; }
+  .flying .flight-plane { overflow: clip; }
+  @media (pointer: coarse) {
+    #dashboard[data-approach]::before {
+      inset: 0 auto auto 0;
+      width: 100vmin;
+      height: 100vmin;
+      mask-image: none;
+      background: radial-gradient(closest-side, #10162a, #070a15 40%, #030611 56%, transparent);
+      transform: var(--bloom);
+      will-change: transform, opacity;
+    }
+    #dashboard[data-approach] .camera-window { will-change: transform, opacity; }
+    #dashboard[data-approach] :is(.scene-identity, .scene-controls, .node-label, .field-origin, .sculpture, .field-map),
+    #dashboard[data-approach] + .flying #sky { will-change: opacity; }
+    .flying .flight-window { bottom: 0; height: auto; }
+    .flying .flight-plane { min-height: min(var(--view), 100svh); }
+    .flying .landscape, .flying #contact .flight-plane::before { height: 100lvh; }
+    .flying #contact .flight-plane { overflow: visible; }
+  }
   .has-js .voyage:not(.reading) > section:not(:last-child),
-  .voyage.flying > section:not(:last-child) { margin-bottom: 112svh; }
+  .voyage.flying > section:not(:last-child) { margin-bottom: calc(var(--view) * 1.12); }
   .flying :is(.art, .copy, .location) { opacity: var(--light, 1); transform: var(--pose); }
-  .flying [data-distant] { pointer-events: none; }
+  .voyage.flying [data-distant] { pointer-events: none; }
   .flying .art :is(span, figcaption) { opacity: var(--label); }
-  .flying #contact::before, .flying .landscape {
+  .flying #contact .flight-plane::before, .flying .landscape {
     opacity: var(--daylight);
     transform: var(--horizon);
   }
@@ -331,10 +353,10 @@
     color: #bfcbe4;
   }
   .flight-window nav a::after { right: auto; top: -3px; width: 7px; height: 7px; }
-  .voyage > section { padding-block: 62px max(74px, calc(60px + env(safe-area-inset-bottom))); }
+  .flight-plane { padding-block: 62px max(74px, calc(60px + env(safe-area-inset-bottom))); }
 }
 @media (max-width: 760px) and (orientation: portrait), (max-aspect-ratio: 1/1) {
-  .voyage > section, .voyage #writing {
+  .voyage .flight-plane, .voyage #writing .flight-plane {
     grid-template-columns: 100%;
     grid-template-rows: 1fr auto;
     row-gap: 12px;
@@ -350,7 +372,7 @@
   .posts a { font-size: clamp(.88rem, 3.6vw, 1.18rem); }
   .posts small { font-size: .56rem; }
   #contact .copy { max-width: 100%; }
-  #contact::before { background: linear-gradient(#03091366, #030913ad 55%, #03091340); }
+  #contact .flight-plane::before { background: linear-gradient(#03091366, #030913ad 55%, #03091340); }
   .voyage .location { left: var(--edge); right: auto; top: 14svh; bottom: auto; }
 }
 @media (max-width: 460px) {
@@ -372,7 +394,7 @@
 }
 @media (orientation: landscape) and (max-height: 560px) {
   .flight-window header { padding-block: 0; }
-  .voyage > section { padding-block: 50px 58px; }
+  .flight-plane { padding-block: 50px 58px; }
   .voyage .copy p { font-size: clamp(.82rem, 1.9vw, 1rem); }
   .voyage .copy a { margin: .3rem .6rem 0 0; font-size: .79rem; }
   .voyage :is(h1,h2) { margin-bottom: .4rem; font-size: .62rem; }

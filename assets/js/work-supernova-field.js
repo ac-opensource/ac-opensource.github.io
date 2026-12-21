@@ -25,9 +25,11 @@
   });
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const forced = matchMedia('(forced-colors: active)');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const compact = matchMedia('(max-width: 700px)');
   const connection = navigator.connection;
   const suppressed = () => reduced.matches || forced.matches || connection?.saveData;
-  const idleHint = 'Move to stir. Press to collapse & ignite.';
+  const idleHint = touch ? 'Tap to collapse & ignite.' : 'Move to stir. Press to collapse & ignite.';
   let fx = null;
   const staticView = () => {
     paintedState = { size: 1, flash: 0, phase: 'remnant' };
@@ -214,6 +216,7 @@
     return !['pending','running','revealing'].includes(root.dataset.bigBang) && root.dataset.universeMotion !== 'depart';
   };
   const canRun = () => ready && visible && !document.hidden && !paused && !suppressed() && !lost && entryReady();
+  const settled = () => touch && elapsed - pulseStart >= (window.WorkSupernovaFx?.duration || 6);
   const render = () => {
     gl.uniform1f(uniforms.time, elapsed);
     const sequenceAge = elapsed-pulseStart;
@@ -251,6 +254,7 @@
     pointerX += (targetX-pointerX)*follow;
     pointerY += (targetY-pointerY)*follow;
     render();
+    if (settled()) { sync(); return; }
     if (!sampleStart) sampleStart = now;
     else sampleFrames += 1;
     if (now-sampleStart >= 1000) {
@@ -267,13 +271,14 @@
     sampleStart = 0;
     sampleFrames = 0;
     nova.toggleAttribute('data-paused', paused);
-    field.dataset.animationState = canRun() ? 'flowing' : 'paused';
-    if (canRun()) frame = requestAnimationFrame(tick);
+    field.dataset.animationState = !canRun() ? 'paused' : settled() ? 'idle' : 'flowing';
+    if (field.dataset.animationState === 'flowing') frame = requestAnimationFrame(tick);
   };
   const resize = () => {
     measureLandmarkFocus();
     const bounds = field.getBoundingClientRect();
-    const ratio = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(750000 / Math.max(1,bounds.width*bounds.height)));
+    const budget = touch ? 320000 : 750000;
+    const ratio = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(budget / Math.max(1,bounds.width*bounds.height)));
     const width = Math.max(1,Math.floor(bounds.width*ratio));
     const height = Math.max(1,Math.floor(bounds.height*ratio));
     fx?.resize();
@@ -298,7 +303,7 @@
     ready = true;
     field.hidden = false;
     hint.textContent = idleHint;
-    fx = window.WorkSupernovaFx?.create({ canvas: fxCanvas, nova, hint, idleHint, compact: () => matchMedia('(max-width: 700px)').matches }) || null;
+    fx = window.WorkSupernovaFx?.create({ canvas: fxCanvas, nova, hint, idleHint, touch, compact: () => touch || compact.matches }) || null;
     fx?.reset(0);
     resize(); render();
     surface.hidden = false; pause.hidden = false;

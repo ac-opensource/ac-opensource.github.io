@@ -115,6 +115,7 @@
   const evidenceDetails = document.getElementById("profile-map-evidence");
   const labJournal = document.getElementById("about-lab-journal");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const touch = window.matchMedia("(pointer: coarse)");
   const mobileTreeInteraction = window.matchMedia("(max-width: 720px)");
   if (!bandsElement || !readoutElement || !statusElement || !stageElement || !evidenceDetails) return;
 
@@ -828,8 +829,12 @@
       return;
     }
 
-    if (root.dataset.treeMotion !== "idle-rotation") root.dataset.treeMotion = "idle-rotation";
     const elapsed = timestamp - idleRotationTimestamp;
+    if (touch.matches && elapsed < 32) {
+      idleRotationFrame = window.requestAnimationFrame(runIdleRotation);
+      return;
+    }
+    if (root.dataset.treeMotion !== "idle-rotation") root.dataset.treeMotion = "idle-rotation";
     idleRotationTimestamp = timestamp;
     // Follow the display clock; elapsed time keeps rotation speed independent of refresh rate.
     if (elapsed > 0) {
@@ -2238,6 +2243,13 @@
       bindEscapeControl();
       bindOutsidePopup();
       observeVisibility();
+      const holdRotation = () => {
+        if (!touch.matches || !canRunIdleRotation()) return;
+        cameraInteractionUntil = Math.max(cameraInteractionUntil, window.performance.now() + 180);
+        if (idleRotationFrame) syncIdleRotation();
+      };
+      window.addEventListener("touchstart", holdRotation, { passive: true });
+      window.addEventListener("scroll", holdRotation, { passive: true });
       window.addEventListener("popstate", () => {
         readLocationState();
         writeLocationState("replaceState");

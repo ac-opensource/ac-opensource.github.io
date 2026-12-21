@@ -1,18 +1,29 @@
-export function createField(canvas, smooth, replace) {
-  function galaxy() {
+export async function createField(canvas, smooth, replace, touch) {
+  const stride = touch ? 4 : 1;
+  const coreCount = 16000 / stride;
+  const diskCount = 98000 / stride;
+  const mistEnd = 105000 / stride;
+  const nearStart = 111000 / stride;
+  async function galaxy() {
     let seed = 41327;
     const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     const spread = () => random() + random() + random() + random() - 2;
     const tau = Math.PI * 2;
-    const count = 134000;
-    const trails = 4800;
+    const count = 134000 / stride;
+    const trails = 4800 / stride;
     const stars = new Float32Array((count + trails * 2) * 8);
+    let slice = performance.now();
     for (let i = 0; i < count; i++) {
+      if (i % 1024 === 0 && performance.now() - slice > 4) {
+        if (globalThis.scheduler?.yield) await scheduler.yield();
+        else await new Promise(resolve => setTimeout(resolve, 0));
+        slice = performance.now();
+      }
       const arm = i % 4;
-      const core = i < 16000;
-      const field = i >= 98000;
-      const near = i >= 111000;
-      const mist = field && i < 105000;
+      const core = i < coreCount;
+      const field = i >= diskCount;
+      const near = i >= nearStart;
+      const mist = field && i < mistEnd;
       const dust = (!field && i % 11 === 0) || (mist && i % 6 === 0);
       const radius = core ? random() ** 1.3 * .29 : random() ** .82 * 1.22;
       const scatter = core ? random() * tau
@@ -41,7 +52,15 @@ export function createField(canvas, smooth, replace) {
       const size = dust ? -(26 + random() * 74) : l > .991 ? 4 + random() * 6 : .85 + l * 1.55;
       const light = dust ? .017 : l > .991 ? .9 : .075 + l * l * .48;
       const alpha = light * (core ? .58 : mist ? .47 : field ? .92 : 1 - smooth(.82, 1.22, radius));
-      stars.set([x, y, z, size, warm ? 1 : blue ? .45 : .81, warm ? .7 : .68, warm ? .41 : 1, alpha], i*8);
+      const j = i * 8;
+      stars[j] = x;
+      stars[j+1] = y;
+      stars[j+2] = z;
+      stars[j+3] = touch && !dust ? size * 1.55 : size;
+      stars[j+4] = warm ? 1 : blue ? .45 : .81;
+      stars[j+5] = warm ? .7 : .68;
+      stars[j+6] = warm ? .41 : 1;
+      stars[j+7] = touch ? alpha * (dust ? 3.6 : 1.7) : alpha;
     }
     for (let i = 0; i < trails; i++) {
       const source = (count - 1 - i * 4) * 8;
@@ -185,9 +204,9 @@ export function createField(canvas, smooth, replace) {
         return [x - cx, y - cy];
       });
     });
-    for (let i = 0; i < 98000; i++) {
+    for (let i = 0; i < diskCount; i++) {
       const x = stars[i*8], y = stars[i*8+1], z = stars[i*8+2];
-      if (i < 16000) {
+      if (i < coreCount) {
         seeds[i*2] = x * origin.r * unit * 2.8;
         seeds[i*2+1] = (z + y) * origin.r * unit * 1.65;
       } else {
@@ -201,7 +220,7 @@ export function createField(canvas, smooth, replace) {
     return seeds;
   }
 
-  const field = galaxy();
+  const field = await galaxy();
   const draw = webGLField(canvas, field);
   if (!draw) return replace(field);
   canvas.addEventListener("webglcontextlost", () => replace(field), { once: true });

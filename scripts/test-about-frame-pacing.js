@@ -12,7 +12,7 @@ function harness() {
   const frames = new Map();
   const timers = new Map();
   const scope = {
-    motionPaused: false, reducedMotion: { matches: false }, document: { hidden: false },
+    touch: { matches: false }, motionPaused: false, reducedMotion: { matches: false }, document: { hidden: false },
     stageIsVisible: true, state: { bandId: null, projection: "fixed" }, sourcePanelOpen: false,
     cameraPointerActive: false, cameraInteractionUntil: 0, idleRotationTimestamp: 1000,
     idleRotationFrame: 0, idleRotationTimer: 0, idleRotationStarted: true,
@@ -75,6 +75,15 @@ for (const refreshRate of [60, 120, 144]) {
     assert.equal(frames.size, 1, `${key} release must restart exactly one frame loop`);
   }
 }
+
+const mobile = harness();
+mobile.scope.touch.matches = true;
+mobile.scope.syncIdleRotation();
+for (let frame = 1; frame <= 120; frame++) mobile.frame(1000 + frame * 1000 / 120);
+assert.equal(mobile.draws, 30, "Touch screens should keep the heavy idle pass below display refresh.");
+assert(Math.abs(mobile.scope.fixedViewPhase - 1000 * mobile.scope.IDLE_ROTATION_SPEED * 1.8) < 1e-10,
+  "Reducing idle work must not slow the nebula.");
+mobile.scope.stopIdleRotation();
 
 const test = harness();
 const { scope, frames, timers } = test;

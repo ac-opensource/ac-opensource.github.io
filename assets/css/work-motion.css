@@ -207,6 +207,21 @@ html[data-work-motion="on"] :is(.work-itvx-gallery, .work-ocbc-gallery) {
   }
 }
 
+@media (pointer: coarse) {
+  html[data-work-motion="on"] .work-nova :is(.work-nova__field, .work-nova__fx) {
+    mask-image: none;
+  }
+
+  html[data-work-motion="on"] .work-nova__footer {
+    backdrop-filter: none;
+  }
+
+  html[data-work-motion="on"] :is(.work-bitcoin-gallery, .work-itvx-gallery, .work-ocbc-gallery) {
+    transform-style: flat;
+    transform: translateY(calc(var(--wm-pass, 0) * -8px));
+  }
+}
+
 /* A soft light follows the pointer across live surfaces. */
 .wm-glint {
   position: absolute;
@@ -367,10 +382,12 @@ html[data-work-motion="on"] .work-archive-card .work-monogram {
   transition: rotate 600ms var(--wm-spring), scale 600ms var(--wm-spring);
 }
 
-html[data-work-motion="on"] .work-archive-card:hover .work-monogram,
-html[data-work-motion="on"] .work-archive-card:focus-within .work-monogram {
-  rotate: -8deg;
-  scale: 1.08;
+@media (pointer: fine) {
+  html[data-work-motion="on"] .work-archive-card:hover .work-monogram,
+  html[data-work-motion="on"] .work-archive-card:focus-within .work-monogram {
+    rotate: -8deg;
+    scale: 1.08;
+  }
 }
 
 /* ---------- "fail" breaks when the shock wave reaches it ----------

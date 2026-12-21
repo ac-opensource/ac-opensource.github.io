@@ -1470,7 +1470,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
 .orbit-node {
   --wake-anchor-x:var(--orbit-transform-origin-x);
   cursor:grab;
-  touch-action:none;
+  touch-action:pan-y pinch-zoom;
   -webkit-user-select:none;
   user-select:none;
 }
@@ -1615,7 +1615,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
 
 @media (max-width:767px) {
   .scene-controls [data-orbit-reset] { min-width:76px; padding-inline:6px; font-size:6px; }
-  .orbit-node { --wake-anchor-x:var(--orbit-transform-origin-x); touch-action:none; }
+  .orbit-node { --wake-anchor-x:var(--orbit-transform-origin-x); }
   .orbit-node--threads,
   .orbit-node--contact { --wake-anchor-x:var(--orbit-transform-origin-x); }
   .orbit-node > .comet-wake { --tail-depth-compensation:1.3; width:78px; height:17px; }
@@ -1624,7 +1624,7 @@ a { color: inherit; text-underline-offset: 0.22em; }
 
 @media (orientation:landscape) and (max-height:560px) and (max-width:1000px) {
   .scene-controls [data-orbit-reset] { min-width:70px; padding-inline:5px; font-size:6px; }
-  .orbit-node { --wake-anchor-x:var(--orbit-transform-origin-x); touch-action:none; }
+  .orbit-node { --wake-anchor-x:var(--orbit-transform-origin-x); }
   .orbit-node--threads,
   .orbit-node--contact { --wake-anchor-x:var(--orbit-transform-origin-x); }
   .orbit-node > .comet-wake { --tail-depth-compensation:1.3; }
