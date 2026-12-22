@@ -15,6 +15,8 @@
   const nova = page.querySelector(".work-nova");
   const signals = page.querySelector(".work-signals");
   const wallet = page.querySelector(".work-bitcoin-stage");
+  const projects = page.querySelector(".work-case-grid");
+  if (!nova || !wallet || !signals || !projects) return;
   const stages = page.querySelectorAll([
     ".work-section__head", ".work-briefing__beats", ".work-bitcoin-stage", ".work-stream-stage", ".work-ocbc-stage",
     ".work-openpay-stage", ".work-device-stage", ".work-archive-card__media", ".work-showcase",
@@ -68,6 +70,67 @@
     element.style.setProperty(key, n.toFixed(unit ? 2 : 4) + unit);
   };
 
+  const scenes = [...projects.querySelectorAll(".work-case > :is(figure, .work-device-stage, .work-openpay-stage)")];
+  const track = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  track.classList.add("wm-course");
+  track.setAttribute("aria-hidden", "true");
+  const light = document.createElement("span");
+  light.className = "wm-light";
+  light.setAttribute("aria-hidden", "true");
+  projects.prepend(track, light);
+  let arcs = [];
+  let lightY;
+
+  const layoutCourse = () => {
+    const narrow = matchMedia("(max-width: 860px)").matches;
+    const edge = projects.clientWidth - 10;
+    arcs = scenes.map((stage, i) => {
+      const top = stage.parentElement.offsetTop + stage.offsetTop;
+      const bottom = top + stage.offsetHeight;
+      const x = narrow ? edge : stage.offsetLeft + stage.offsetWidth / 2;
+      const reach = narrow ? 10 - x : stage.offsetWidth * (i % 2 ? -.435 : .435);
+      return { top, bottom, x, reach };
+    });
+    let path = `M${arcs[0].x} 0`;
+    for (const { top, bottom, x, reach } of arcs) {
+      const middle = (top + bottom) / 2;
+      const side = x + reach;
+      const step = (bottom - top) / 6;
+      path += ` V${top} C${x} ${top + step} ${side} ${middle - step} ${side} ${middle}` +
+        ` S${x} ${bottom - step} ${x} ${bottom}`;
+    }
+    track.innerHTML = `<path d="${path} V${projects.offsetHeight}"/>`;
+    lightY = undefined;
+    scheduleFlight();
+  };
+
+  function traceCourse(bounds, ease) {
+    lightY = follow(lightY, clamp((viewportHeight * .54 - bounds.top) / bounds.height), ease);
+    const y = lightY * bounds.height;
+    const arc = arcs.find(a => y <= a.bottom) || arcs.at(-1);
+    const t = clamp((y - arc.top) / Math.max(1, arc.bottom - arc.top));
+    const x = arc.x + arc.reach * smooth(1 - Math.abs(t * 2 - 1));
+    light.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
+  }
+
+  scenes.forEach((stage, index) => {
+    const stars = track.cloneNode(false);
+    stars.setAttribute("class", "wm-stars");
+    stars.setAttribute("viewBox", "-400 -400 800 800");
+    let dust = "";
+    let sparks = "";
+    for (let i = 0; i < 300; i++) {
+      const angle = i * 2.4 + index;
+      const radius = 70 + ((i * 137 + index * 57) % 330);
+      const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
+      const point = `M${x.toFixed(1)} ${y.toFixed(1)}`;
+      if (i % 11) dust += point + "h.1";
+      else sparks += point + `l${(x * .014).toFixed(1)} ${(y * .014).toFixed(1)}`;
+    }
+    stars.innerHTML = `<path d="${dust}"/><path d="${sparks}"/>`;
+    stage.prepend(stars);
+  });
+
   const traceFront = (ease, core, edge, target) => {
     const center = core.top + core.height * .496;
     const travel = Math.min(innerHeight * .5, center + scrollY) - center;
@@ -107,12 +170,15 @@
     }
     const views = new Map();
     active.forEach((_, stage) => views.set(stage, stage.getBoundingClientRect()));
+    const fraction = clamp(scrollY / Math.max(1, root.scrollHeight - viewportHeight));
     if (!touch && (active.has(nova) || active.has(wallet) || active.has(signals))) {
       const bounds = (stage) => views.get(stage) || stage.getBoundingClientRect();
       traceFront(ease, bounds(nova), bounds(signals).top, bounds(wallet));
     }
+    progress.style.transform = `scaleX(${fraction})`;
+    if (views.has(projects) && arcs.length) traceCourse(views.get(projects), ease);
     for (const [stage, bounds] of views) {
-      if (stage === nova || stage === signals || !bounds.height) continue;
+      if (stage === nova || stage === projects || stage === signals || !bounds.height) continue;
       const mid = bounds.top + bounds.height * .5;
       const position = (mid - viewportHeight * .52) / (viewportHeight * .48 + bounds.height * .25);
       const distance = follow(active.get(stage), Math.max(-1, Math.min(position, 1)), ease);
@@ -152,6 +218,7 @@
     }
     root.dataset.workMotion = "on";
     stages.forEach((stage) => observer.observe(stage));
+    observer.observe(projects);
     if (!touch) {
       observer.observe(nova);
       observer.observe(signals);
@@ -162,12 +229,16 @@
     scheduleFlight();
   };
 
-  if (!nova || !wallet || !signals) return;
   const progress = document.createElement("span");
   progress.className = "wm-progress";
   progress.setAttribute("aria-hidden", "true");
   document.getElementById("site-topbar")?.append(progress);
   if (!touch) makeFront();
+  if ("ResizeObserver" in window) {
+    const layout = new ResizeObserver(layoutCourse);
+    scenes.forEach(stage => layout.observe(stage.parentElement));
+  } else window.addEventListener("resize", layoutCourse);
+  layoutCourse();
   sync();
   new MutationObserver(() => {
     previousTime = 0;

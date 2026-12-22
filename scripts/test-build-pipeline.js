@@ -327,7 +327,7 @@ function main() {
       throw new Error("Article hero images must render without a show/hide animation.");
     }
     if (!/\/assets\/css\/article-debrief\.css\?v=[^"']+/.test(firstPostPage)
-      || !firstPostPage.includes('/assets/js/article-debrief.js?v=20261220-touch1')
+      || !firstPostPage.includes('/assets/js/article-debrief.js?v=20261222-orbit1')
       || !firstPostPage.includes('/assets/css/universe-field-map.css?v=20261005-design1')
       || !firstPostPage.includes('/assets/css/universe-perspective-navigation.css?v=20261220-touch1')
       || !firstPostPage.includes('/assets/js/universe-theme-transition.js?v=20261222-flight1')

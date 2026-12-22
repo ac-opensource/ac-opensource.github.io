@@ -29,16 +29,19 @@
     [-.12, -.12,  3.1, -.06, .16,    0]
   ];
 
-  function camera(position, width, height) {
-    const time = Math.max(0, position * 2 + 1);
-    const i = Math.min(path.length - 2, Math.floor(time));
+  function interpolate(points, time) {
+    const i = Math.min(points.length - 2, Math.floor(time));
     const t = time - i;
-    const [x, y, z, yaw, pitch, bank] = path[i].map((b, axis) => {
-      const a = (path[i - 1] || path[i])[axis];
-      const c = path[i + 1][axis];
-      const d = (path[i + 2] || path[i + 1])[axis];
+    return points[i].map((b, axis) => {
+      const a = (points[i - 1] || points[i])[axis];
+      const c = points[i + 1][axis];
+      const d = (points[i + 2] || points[i + 1])[axis];
       return b + .5 * t * (c - a + t * (2*a - 5*b + 4*c - d + t * (3*(b - c) + d - a)));
     });
+  }
+
+  function camera(position, width, height) {
+    const [x, y, z, yaw, pitch, bank] = interpolate(path, Math.max(0, position * 2 + 1));
     const narrow = clamp((1.35 - width / height) / .8);
     const focal = height * mix(1.68 - narrow * .98, 1.07 - narrow * .37, smooth(.1, 1, position));
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -88,12 +91,15 @@
     return { ...layout.launch, x, y, snapshot: window.UniversePageLandmark?.snapshot() };
   }
 
-  function approach(view, offset, t) {
-    const { width, height, launch } = layout;
-    const { eye, basis: m, focal, center } = view;
+  function galaxyCenter({ eye, basis: m, focal, center }, width) {
     const project = i => -(eye[0]*m[i] + eye[1]*m[i+3] + eye[2]*m[i+6]);
     const scale = focal / project(2);
-    const cx = width/2 + project(0)*scale, cy = center + project(1)*scale;
+    return [width/2 + project(0)*scale, center + project(1)*scale];
+  }
+
+  function approach(view, offset, t) {
+    const { width, height, launch } = layout;
+    const [cx, cy] = galaxyCenter(view, width);
     const pan = smooth(0, .8, t);
     const x = mix(launch.x, cx, pan), y = mix(launch.y, cy, pan);
     const zoom = Math.exp(1.75 * smooth(0, .86, t));
@@ -133,6 +139,108 @@
     art: section.querySelector(".art, .location")
   }));
 
+  const trail = voyage.querySelector(".flight-trail");
+  const tail = trail.querySelector("#tail");
+  const streak = trail.querySelector("#streak");
+  const star = trail.querySelector("g");
+  const eyepiece = voyage.querySelector(".eyepiece");
+  const photo = eyepiece.querySelector("img");
+  const photoSection = eyepiece.closest("section");
+  const projects = voyage.querySelector(".projects");
+  const posts = voyage.querySelector(".posts");
+
+  function starRoute(width, height) {
+    const px = projects.offsetLeft + projects.offsetWidth / 2;
+    const py = projects.offsetTop + projects.offsetHeight / 2;
+    const notes = [...posts.querySelectorAll("a")].map(link =>
+      [posts.offsetLeft + link.offsetLeft, posts.offsetTop + link.offsetTop]
+    );
+    const moon = eyepiece.parentElement;
+    const r = eyepiece.offsetWidth / 2;
+    const mx = moon.offsetLeft + r, my = moon.offsetTop + r;
+    return [
+      galaxyCenter(camera(-.25, width, height), width),
+      [width * .38, height * .41],
+      [width * .32, height * .29],
+      [width * .54, height * .2],
+      [px + projects.offsetWidth * .32, py - projects.offsetHeight * .2],
+      [px, py],
+      [px - projects.offsetWidth * .14, py + projects.offsetHeight * .31],
+      [width * .34, height * .52],
+      ...notes,
+      [mx - r * .78, my + r * .44],
+      [mx - r * .68, my - r * .39],
+      [mx + r * .55, my - r * .73],
+      [mx + r * .88, my + r * .18],
+      [width * .44, height * .46],
+      [width * .52, height * .64],
+      [width * .62, height * .68]
+    ];
+  }
+
+  function trace(position) {
+    const light = smooth(-.23, -.08, position) * (1 - smooth(3.66, 3.94, position));
+    trail.style.opacity = light;
+    if (!light) return;
+    const t = position * 4 + 1;
+    const [x, y] = interpolate(layout.route, t);
+    const [fromX, fromY] = interpolate(layout.route, Math.max(0, t - 1));
+    tail.setAttribute("x1", fromX);
+    tail.setAttribute("y1", fromY);
+    tail.setAttribute("x2", x);
+    tail.setAttribute("y2", y);
+    let d = "M" + fromX + " " + fromY;
+    for (let i = 23; i >= 0; i--) {
+      const [a, b] = interpolate(layout.route, Math.max(0, t - i / 24));
+      d += "L" + a.toFixed(1) + " " + b.toFixed(1);
+    }
+    streak.setAttribute("d", d);
+    star.setAttribute("transform", "translate(" + x + " " + y + ") scale(" + Math.min(1, layout.width/560) + ")");
+  }
+
+  let aimX = 0, aimY = 0;
+  function aim(x, y) {
+    const limit = Math.max(1, Math.hypot(x, y));
+    aimX = x / limit;
+    aimY = y / limit;
+    eyepiece.style.setProperty("--aim-x", -aimX * 56 + "%");
+    eyepiece.style.setProperty("--aim-y", -aimY * 56 + "%");
+  }
+  function point(event) {
+    const box = eyepiece.getBoundingClientRect();
+    aim(((event.clientX - box.left) / box.width - .5) * 2.5,
+        ((event.clientY - box.top) / box.height - .5) * 2.5);
+  }
+  const magnified = () => eyepiece.getAttribute("aria-pressed") === "true";
+  function zoomOut() {
+    eyepiece.setAttribute("aria-pressed", "false");
+  }
+  eyepiece.disabled = false;
+  eyepiece.addEventListener("click", event => {
+    if (magnified()) return zoomOut();
+    if (photo.dataset.detail) {
+      const detail = new Image();
+      detail.onload = () => { photo.src = detail.src; };
+      detail.src = photo.dataset.detail;
+      delete photo.dataset.detail;
+    }
+    if (event.detail && !event.target.closest(".magnification")) point(event);
+    else aim(0, 0);
+    eyepiece.focus({ preventScroll: true });
+    eyepiece.setAttribute("aria-pressed", "true");
+  });
+  eyepiece.addEventListener("pointermove", event => {
+    if (event.pointerType === "mouse" && magnified()) point(event);
+  });
+  eyepiece.addEventListener("keydown", event => {
+    if (!magnified()) return;
+    if (event.key === "Escape") return zoomOut();
+    const step = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, -.15], ArrowDown: [0, .15] }[event.key];
+    if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    aim(aimX + step[0], aimY + step[1]);
+  });
+
   function fallback(field) {
     const replacement = canvas.cloneNode(false);
     canvas.replaceWith(replacement);
@@ -154,11 +262,11 @@
     });
   }
 
-  function place(element, transform, light) {
+  function place(element, transform, light, readable = light >= .25) {
     if (!light && element.style.getPropertyValue("--light") === "0") return;
     element.style.setProperty("--pose", light ? transform : "none");
     element.style.setProperty("--light", light);
-    element.toggleAttribute("data-distant", light < .1);
+    element.toggleAttribute("data-distant", !readable);
   }
 
   function fly(now) {
@@ -196,6 +304,9 @@
     if (Math.abs(position - target) < .00035) position = target;
     const active = Math.max(0, Math.round(position));
     if (active !== layout.active) {
+      if (sections[active] !== photoSection && magnified()) zoomOut();
+      const focused = document.activeElement?.closest(".voyage > section");
+      if (flying && focused && focused !== sections[active]) links[active].focus({ preventScroll: true });
       links.forEach((link, i) => {
         if (i === active) link.setAttribute("aria-current", "step");
         else link.removeAttribute("aria-current");
@@ -206,6 +317,7 @@
 
     const t = entering ? clamp(1 + position / .46) : 1;
     if (flying) {
+      trace(position);
       const arrival = smooth(.71, .98, t);
       controls.style.setProperty("--arrival", arrival);
       controls.toggleAttribute("data-entering", arrival < .1);
@@ -225,12 +337,19 @@
         const distance = Math.max(-1.2, Math.min(d, .78));
         const near = Math.max(0, distance - .22);
         const far = Math.min(0, distance + .22);
-        const scale = Math.exp(moon ? distance * 2.05 : .18 * distance - 6 * far * far + 4 * near * near);
+        const moonDistance = distance * smooth(.06, .28, Math.abs(distance));
+        const scale = Math.exp(moon ? moonDistance * 2.05 : .18 * distance - 6 * far * far + 4 * near * near);
         const dx = (scale - 1) * width * (i === 2 ? -.19 : .16);
         const dy = (1 - scale) * height * (moon ? .28 : .095);
-        const label = smooth(-.44, -.19, d) * (1 - smooth(.19, .38, d));
-        art.style.setProperty("--label", moon ? 1 - smooth(.03, .14, Math.abs(d)) : label);
-        place(art, "translate(" + dx + "px," + dy + "px) scale(" + scale + ")", light);
+        const label = moon ? 1 - smooth(.1, .26, Math.abs(d)) : smooth(-.44, -.19, d) * (1 - smooth(.19, .38, d));
+        art.style.setProperty("--label", label);
+        if (art === projects) {
+          art.style.setProperty("--spread", (near + far) * 2.6);
+        }
+        if (art === posts) {
+          art.style.setProperty("--draw", 1 - smooth(-.58, -.08, d));
+        }
+        place(art, "translate(" + dx + "px," + dy + "px) scale(" + scale + ")", light, label >= .65);
       });
       const remaining = Math.min(1.05, 4 - position);
       const rise = remaining * height * .66;
@@ -272,13 +391,19 @@
       launch.start = Math.max(0, Math.min(voyage.offsetTop - height, core.y + core.height/2 + scrollY - height*.5));
     }
     if (launch) dashboard.style.setProperty("--hold", -launch.start + "px");
-    layout = { width, height, dpr, stops, flying, launch };
+    const route = flying ? starRoute(width, height) : null;
+    layout = { width, height, dpr, stops, flying, launch, route };
     previousView = null;
     position = undefined;
     cancelAnimationFrame(frame);
     fly(performance.now());
   }
 
+  function invalidateOrbit() {
+    if (layout?.launch) layout.launch.snapshot = null;
+  }
+  window.addEventListener("orbital:fling", invalidateOrbit);
+  window.addEventListener("orbital:reset", invalidateOrbit);
   rig?.addEventListener("transitionend", event => {
     if (event.target === rig && event.propertyName === "transform") measure();
   });
@@ -304,6 +429,16 @@
       requestRender();
     });
   });
+
+  function followChapter(event) {
+    if (!layout?.flying || !event.target.closest('a[href^="#"]')) return;
+    document.documentElement.classList.add("ready");
+    requestAnimationFrame(() => document.documentElement.classList.remove("ready"));
+  }
+  if (dashboard) {
+    dashboard.querySelector(".flight-entry").addEventListener("click", followChapter);
+    voyage.addEventListener("click", followChapter);
+  }
   window.addEventListener("scroll", requestRender, { passive: true });
   function resize() {
     if (touch.matches && layout?.width === innerWidth && Math.abs(innerHeight - layout.height) < layout.height * .24) return;

@@ -44,12 +44,18 @@
     const rail = root.querySelector(".article-region__rail");
     const stops = [...root.querySelectorAll(".article-trajectory--desktop [data-trajectory-item]")];
     const header = document.getElementById("site-topbar");
+    const course = document.createElement("span");
+    course.className = "article-course";
+    course.setAttribute("aria-hidden", "true");
+    const markers = targets.map(() => course.appendChild(document.createElement("i")));
+    header?.append(course);
     const touch = matchMedia("(pointer: coarse)");
     let width = innerWidth, viewport = innerHeight;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const pause = root.querySelector("[data-aurora-pause]");
     const hero = root.querySelector(".article-region__hero, .work-post-hero");
     const frames = root.dataset.articleMode === "photography" ? figures : [];
+    const mission = root.dataset.debriefVariant === "mission";
     const clamp = value => Math.max(0, Math.min(1, value));
     let lastStop = -1;
 
@@ -67,7 +73,11 @@
       const span = (positions[index + 1] ?? bounds.bottom) - positions[index];
       const fraction = clamp((threshold - positions[index]) / Math.max(1, span));
       const distance = current + (next - current) * fraction;
-      const reading = clamp((viewport * .55 - bounds.top) / Math.max(1, bounds.height));
+      const through = threshold - bounds.top;
+      const remaining = document.documentElement.scrollHeight - viewport - scrollY;
+      const range = Math.max(1, Math.min(bounds.height, through + remaining));
+      const reading = end ? 1 : clamp(through / range);
+      const approachRange = Math.max(1, viewport - threshold);
       const paused = pause?.getAttribute("aria-pressed") === "true";
       const motion = !reduced.matches && !paused;
       const art = motion && hero ? hero.getBoundingClientRect() : null;
@@ -82,7 +92,17 @@
       }
       setActive(targets[index].id);
       if (!reduced.matches) {
-        header?.style.setProperty("--read", reading.toFixed(4));
+        course.style.setProperty("--read", reading.toFixed(5));
+        course.style.opacity = clamp((viewport - bounds.top) / approachRange);
+        positions.forEach((top, i) => {
+          const offset = clamp((top - bounds.top) / range);
+          markers[i].style.left = (offset * 100).toFixed(3) + "%";
+          markers[i].classList.toggle("passed", reading >= offset);
+          if (motion && mission) {
+            const approach = clamp((viewport - top) / approachRange);
+            targets[i].style.setProperty("--approach", approach.toFixed(4));
+          }
+        });
         rail?.style.setProperty("--read-to", distance.toFixed(1) + "px");
       }
       if (art) {

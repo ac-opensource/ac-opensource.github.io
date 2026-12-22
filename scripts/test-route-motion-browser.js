@@ -56,6 +56,51 @@ async function checkWork(page) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
+async function checkWorkScreens(page) {
+  await visit(page, "/work.html");
+  assert.equal(await page.locator(".work-nova img").count(), 1);
+  assert.equal(await page.locator(".work-nova a").count(), 0);
+  assert.equal(await page.locator(".screen-expand").count(), 7);
+  const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  const activate = target => touch ? target.tap() : target.click();
+  await activate(page.locator('.work-project-links a[href="#project-itvx"]'));
+  const project = page.locator("#project-itvx");
+  await page.waitForFunction(() => {
+    const y = document.getElementById("project-itvx").getBoundingClientRect().top;
+    const header = document.getElementById("site-topbar").getBoundingClientRect();
+    return location.hash === "#project-itvx" && y >= header.bottom && y < header.bottom + 30;
+  });
+  const open = project.locator(".screen-expand");
+  await activate(open);
+  const viewer = page.getByRole("dialog", { name: "ITVX" });
+  const selected = file => page.waitForFunction(file => {
+    const strip = document.querySelector(".screen-viewer__strip");
+    const image = strip.children[Math.round(strip.scrollLeft / strip.clientWidth)];
+    return image?.src.endsWith(file) && image.naturalWidth > 0;
+  }, file);
+  await selected("img_itvx_home.webp");
+  const position = await page.evaluate(() => scrollY);
+  if (touch) await viewer.getByRole("button", { name: "Next screen" }).tap();
+  else await page.keyboard.press("ArrowRight");
+  await selected("img_itvx_live.webp");
+  if (touch) await viewer.getByRole("button", { name: "Close preview" }).tap();
+  else await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement === document.querySelector("#project-itvx .screen-expand"));
+  assert(!await viewer.isVisible());
+  assert.equal(await page.evaluate(() => scrollY), position, "Changing screens scrolled the underlying project.");
+  if (touch) await checkToolbar(page, ".work-stream-stage");
+  const marker = page.locator(".wm-light");
+  const first = await marker.evaluate(el => el.style.transform);
+  await project.evaluate(el => scrollBy({ top: el.offsetHeight, behavior: "instant" }));
+  await page.waitForFunction(start => document.querySelector(".wm-light").style.transform !== start, first);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await marker.waitFor({ state: "hidden" });
+  await activate(page.locator("#project-ocbc .screen-expand"));
+  await selected("img_ocbc_business_cashflow.webp");
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
 async function checkLogs(page) {
   await visit(page, "/blog/");
   await page.locator('#galaxy-field[data-ready="true"]').waitFor();
@@ -77,6 +122,12 @@ async function checkLogs(page) {
   await expectStars(0);
   await search.fill("");
   await expectStars(count);
+  await page.waitForFunction(() => {
+    const trail = document.querySelector(".lm-wake");
+    const origin = trail.getPointAtLength(0).matrixTransform(trail.getScreenCTM());
+    const core = document.querySelector(".galaxy-core").getBoundingClientRect();
+    return Math.hypot(origin.x - core.left - core.width / 2, origin.y - core.top - core.height / 2) < 3;
+  });
   const entry = page.locator(".galaxy-entry").first();
   await entry.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
   await page.locator(".galaxy-entry.lm-current").first().waitFor();
@@ -93,15 +144,26 @@ async function checkArticle(page) {
   if (mobile) await page.locator("[data-trajectory-details] summary").click();
   const link = page.locator("[data-trajectory-link]:visible").nth(3);
   const id = await link.getAttribute("data-section-id");
+  await page.evaluate(() => {
+    addEventListener("scrollend", () => { window.articleJumpEnded = true; }, { once: true });
+    window.stableFrames = 0;
+  });
   await link.click();
-  await page.waitForFunction(async id => {
-    const y = scrollY;
-    await new Promise(requestAnimationFrame);
+  await page.waitForFunction(id => {
     const top = document.getElementById(id).getBoundingClientRect().top;
     const header = document.getElementById("site-topbar").getBoundingClientRect().bottom;
-    return scrollY === y && location.hash === "#" + id && top >= header && top <= header + 52
-      && document.querySelector("[data-article-debrief]").dataset.activeSection === id;
+    window.stableFrames = window.articleJumpEnded && window.previousY === scrollY ? window.stableFrames + 1 : 0;
+    window.previousY = scrollY;
+    return window.stableFrames >= 3 && location.hash === "#" + id && top >= header && top <= header + 52
+      && Math.abs(top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)) < 1
+      && document.querySelector("[data-article-debrief]").dataset.activeSection === id
+      && document.querySelectorAll(".article-course i.passed").length === 4;
   }, id);
+  assert(await page.evaluate(async () => {
+    const y = scrollY;
+    await new Promise(requestAnimationFrame);
+    return scrollY === y;
+  }), "The article moved after the section jump ended.");
   if (mobile) assert.equal(await page.locator("[data-trajectory-details]").evaluate(el => el.open), false);
   await scroll(page, 0);
   await page.waitForFunction(() => document.querySelector("[data-trajectory-link]").getAttribute("aria-current") === "location");
@@ -118,8 +180,13 @@ async function checkInstruments(page) {
     };
     return logos.length && dots.length === logos.length && dots.every((el, i) => Math.abs(mid(el) - mid(logos[i])) < 2);
   });
+  const company = page.locator(".resume-timeline__item a").nth(2);
+  await company.focus();
+  await page.waitForFunction(name => document.querySelector(".resume-timeline__readout .course-active span")?.textContent === name,
+    await company.locator(".resume-timeline__company").textContent());
   await visit(page, "/contact.html");
   const satellite = page.locator(".satellite");
+  assert.equal(await page.locator(".payload-wire").isVisible(), page.viewportSize().width > 900);
   const angle = await satellite.evaluate(el => getComputedStyle(el).rotate);
   await scroll(page, 240);
   await page.waitForFunction(start => getComputedStyle(document.querySelector(".satellite")).rotate !== start, angle);
@@ -138,13 +205,82 @@ async function checkInstruments(page) {
     return Math.abs(marker - row.offsetTop - 28) < 2;
   });
   await visit(page, "/signals.html");
+  const wave = page.locator(".signals-wave");
+  const start = await wave.evaluate(el => Number(el.style.getPropertyValue("--passage")));
   const direction = await page.locator(".signals-receiver__dish").evaluate(el => getComputedStyle(el).transform);
   await scroll(page, 180);
   await page.waitForFunction(start => getComputedStyle(document.querySelector(".signals-receiver__dish")).transform !== start, direction);
+  await scroll(page, 550);
+  await page.waitForFunction(start => Number(document.querySelector(".signals-wave").style.getPropertyValue("--passage")) > start, start);
   await visit(page, "/404.html");
   const probe = await page.locator(".lost-signal__probe").boundingBox();
   await page.locator(".lost-signal__routes a").last().focus();
   await page.waitForFunction(x => Math.abs(document.querySelector(".lost-signal__probe").getBoundingClientRect().left - x) > 10, probe.x);
+}
+
+async function checkPortfolioFlight(page) {
+  await visit(page, "/");
+  const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  const follow = async id => {
+    const link = page.locator(id === "start" ? ".flight-entry" : `.flight-window a[href="#${id}"]`);
+    await page.evaluate(() => {
+      window.chapterJumpEnded = false;
+      addEventListener("scrollend", () => { window.chapterJumpEnded = true; }, { once: true });
+    });
+    if (touch) await link.tap();
+    else await link.click();
+    await page.waitForFunction(id => window.chapterJumpEnded
+      && Math.abs(document.getElementById(id).getBoundingClientRect().top) < 2
+      && document.querySelector(".flight-window [aria-current]")?.hash === "#" + id, id);
+  };
+  await follow("start");
+  const trail = page.locator(".flight-trail");
+  assert(await trail.isVisible());
+  const stop = await page.evaluate(() => {
+    const work = document.getElementById("work").getBoundingClientRect().top;
+    const writing = document.getElementById("writing").getBoundingClientRect().top;
+    return scrollY + (work + writing) / 2;
+  });
+  await scroll(page, stop);
+  await page.waitForFunction(() => Math.abs(Number(document.querySelector(".voyage").style.getPropertyValue("--progress")) - .375) < .001);
+  const hiddenPost = page.locator(".posts a").first();
+  assert(await hiddenPost.evaluate(link => {
+    const rect = link.getBoundingClientRect();
+    return Number(getComputedStyle(link.querySelector("span")).opacity) === 0 &&
+      !link.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), "A hidden article title accepted a tap between chapters.");
+
+  await follow("photography");
+  const scope = page.locator(".eyepiece");
+  await page.waitForFunction(() => !document.querySelector(".moon").hasAttribute("data-distant"));
+  assert(await page.evaluate(() => !performance.getEntriesByType("resource").some(r => r.name.includes("photography-moon-1600"))));
+  const zoom = () => scope.locator("img").evaluate(img => img.getBoundingClientRect().width / img.offsetWidth);
+  if (touch) {
+    await scope.tap();
+    assert.equal(await scope.getAttribute("aria-pressed"), "true");
+    await scope.tap();
+  } else {
+    await scope.focus();
+    await page.keyboard.press("Enter");
+    const left = await scope.locator("img").evaluate(img => img.getBoundingClientRect().left);
+    await page.keyboard.press("ArrowRight");
+    assert(await scope.locator("img").evaluate(img => img.getBoundingClientRect().left) < left);
+    await page.keyboard.press("Escape");
+  }
+  assert.equal(await scope.getAttribute("aria-pressed"), "false");
+  await page.waitForFunction(() => document.querySelector(".eyepiece img").naturalWidth === 1600);
+  await scope.click();
+  assert(Math.abs(await zoom() - 2.5) < .03, "The eyepiece should magnify the photo.");
+  await page.keyboard.press("Escape");
+  assert.equal(await scope.getAttribute("aria-pressed"), "false", "Escape should work after pointer activation.");
+  await scope.click();
+  await scroll(page, await page.locator("#writing").evaluate(el => el.getBoundingClientRect().top + scrollY));
+  await page.waitForFunction(() => document.activeElement.matches('.flight-window a[href="#writing"]'));
+  assert.equal(await scope.getAttribute("aria-pressed"), "false");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator(".voyage.reading").waitFor({ state: "attached" });
+  assert(!await trail.isVisible());
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
 async function checkTouchScrolling(page, engine) {
@@ -246,6 +382,8 @@ async function main() {
           await checkLogs(page);
           await checkArticle(page);
           await checkInstruments(page);
+          await checkPortfolioFlight(page);
+          await checkWorkScreens(page);
           assert.deepEqual(errors, []);
           await page.close();
           console.log(engine.name(), viewport.width, "route motion passed");
@@ -255,6 +393,8 @@ async function main() {
         const errors = [];
         phone.on("pageerror", error => errors.push(error.message));
         await checkTouchScrolling(phone, engine);
+        await checkPortfolioFlight(phone);
+        await checkWorkScreens(phone);
         assert.deepEqual(errors, []);
         await phone.close();
         console.log(engine.name(), "touch scrolling and mobile toolbar passed");

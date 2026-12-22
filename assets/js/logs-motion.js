@@ -101,12 +101,16 @@
   const stream = archive.querySelector(".lm-stream");
   const cue = hero.querySelector(".galaxy-hero__index-link i");
   const motion = document.getElementById("galaxy-motion");
-  if (stream && cue && motion) {
+  const core = field.querySelector(".galaxy-core");
+  if (stream && cue && motion && core) {
     const paths = [...stream.querySelectorAll("path")];
     const stars = stream.querySelector("g");
     const cursor = stream.querySelector("i");
     const heading = archive.querySelector(".galaxy-index__header");
-    let bend = 0, end = 0, lengths = [], lastPhase;
+    const wake = paths[0].cloneNode(false);
+    wake.classList.add("lm-wake");
+    stars.before(wake);
+    let launch = 0, bend = 0, end = 0, lengths = [], lastPhase;
     let stops = [], frame, dirty = true;
     let width = innerWidth, readingHeight = innerHeight;
     const clamp = value => Math.min(1, Math.max(0, value));
@@ -115,8 +119,12 @@
       dirty = false;
       const origin = stream.getBoundingClientRect();
       const marker = cue.getBoundingClientRect();
-      const x = marker.left - origin.left;
+      const nucleus = core.getBoundingClientRect();
+      const cx = nucleus.left + nucleus.width / 2 - origin.left;
+      const cy = nucleus.top + nucleus.height / 2 - origin.top;
+      const x = marker.left - origin.left + 14;
       const y = marker.top - origin.top;
+      launch = cy - readingHeight * .08;
       bend = heading.getBoundingClientRect().top - origin.top;
       const nodes = new Map([...field.querySelectorAll(".galaxy-node")].map(node => [node.dataset.slug, node]));
       stops = [...archive.querySelectorAll(".galaxy-entry:not([hidden])")].map(entry => {
@@ -129,11 +137,19 @@
       if (!stops.length) return;
 
       // Unwind the four arms into the reading order of the visible archive.
+      const span = x - cx;
+      const shoulder = cy + (y - cy) * .42;
       lengths = paths.map((path, index) => {
         const shelf = bend * [.47, .21, .62, .34][index];
-        path.setAttribute("d", `M${x} ${y} C${x + 64} ${y} ${x + 62} ${shelf} ${x - 28} ${shelf} S0 ${bend * .16} 0 ${bend}`);
+        const spread = [.82, .6, .98, .72][index];
+        path.setAttribute("d", `M${cx} ${cy}
+          C${cx + span * .44} ${cy} ${cx + span * spread} ${cy} ${cx + span * spread} ${shoulder}
+          S${x - 32} ${y - 14} ${x} ${y}
+          C${x + 32} ${y + 14} ${x + 55} ${shelf} ${x - 28} ${shelf}
+          S0 ${bend * .16} 0 ${bend}`);
         return path.getTotalLength();
       });
+      wake.setAttribute("d", paths[0].getAttribute("d"));
       lastPhase = null;
       stars.replaceChildren(...stops.map(stop => {
         const { entry, node } = stop;
@@ -154,23 +170,32 @@
       if (dirty) measure();
       if (!stops.length) return;
       const top = stream.getBoundingClientRect().top;
-      if (top > innerHeight + 48 || top + end < 0) return;
+      const range = Math.max(1, root.scrollHeight - innerHeight);
+      progress.style.transform = `scaleX(${clamp(scrollY / range)})`;
+      if (top + launch > readingHeight || top + end < 0) return;
       const readingLine = readingHeight * .42 - top;
-      const remaining = Math.max(0, document.documentElement.scrollHeight - innerHeight - scrollY);
+      const remaining = Math.max(0, range - scrollY);
       const finish = clamp(1 - remaining / innerHeight);
       const last = stops.at(-1);
       const lastCenter = (last.top + last.bottom) / 2;
       const position = Math.min(end, readingLine + Math.max(0, lastCenter - readingLine - remaining) * finish * finish);
-      const t = clamp(1 + (position - bend) / (readingHeight * .46));
+      const t = clamp((position - launch) / (bend - launch));
       const phase = t * t * (3 - 2 * t);
+      const distance = lengths[0] * phase;
       const point = position >= bend
         ? { x: 0, y: position }
-        : paths[0].getPointAtLength(lengths[0] * phase);
+        : paths[0].getPointAtLength(distance);
+      if (phase !== lastPhase) stream.style.setProperty("--launch", clamp(phase * 9));
+      const tail = clamp((position - bend) / 128);
+      const trail = 128 * (1 - tail);
+      wake.style.strokeDasharray = `${trail} ${lengths[0] + 128}`;
+      wake.style.strokeDashoffset = trail - distance;
+      wake.style.opacity = 1 - tail;
       cursor.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
-      cursor.style.setProperty("--tail", clamp((position - bend) / 128));
+      cursor.style.setProperty("--tail", tail);
       stops.forEach(({ entry, top, bottom, star, arm }, index) => {
         if (phase !== lastPhase) {
-          const fraction = .07 + .78 * (index + .5) / stops.length + phase * (.06 + arm * .026);
+          const fraction = phase * (.46 + .52 * (index + .5) / stops.length);
           const spot = paths[arm].getPointAtLength(lengths[arm] * fraction);
           star.setAttribute("cx", spot.x);
           star.setAttribute("cy", spot.y);
@@ -188,6 +213,7 @@
     function refresh() {
       dirty = true;
       stream.hidden = !allowed() || paused() || !archive.querySelector(".galaxy-entry:not([hidden])");
+      progress.hidden = stream.hidden;
       archive.querySelectorAll(".lm-current").forEach(entry => entry.classList.remove("lm-current"));
       schedule();
     }

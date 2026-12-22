@@ -742,7 +742,7 @@ ${articleTagsMeta}
 <link rel="preload" href="/assets/fonts/space-grotesk-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
 <link href="/assets/css/site-fonts.css?v=20260819-local1" rel="stylesheet"/>
 <link href="/assets/css/article-debrief.css?v=20261219-reading1" rel="stylesheet"/>
-<link href="/assets/css/article-aurora.css?v=20261220-touch1" rel="stylesheet"/>
+<link href="/assets/css/article-aurora.css?v=20261222-orbit1" rel="stylesheet"/>
 <link href="/assets/css/universe-field-map.css?v=20261005-design1" rel="stylesheet"/>
 <link href="/assets/css/universe-perspective-navigation.css?v=20261220-touch1" rel="stylesheet" data-universe-perspective-styles/>
 <link href="/assets/css/logs-theme.css?v=20260908-toggle1" rel="stylesheet"/>
@@ -951,7 +951,7 @@ ${trajectoryHtml.mobile}
     <a class="hover:text-[#1F5CBA] transition-colors" href="https://github.com/ac-opensource" target="_blank" rel="noreferrer">[github]</a>
   </div>
 </footer>
-<script src="/assets/js/article-debrief.js?v=20261220-touch1"></script>
+<script src="/assets/js/article-debrief.js?v=20261222-orbit1"></script>
 <script src="/assets/js/universe-field-map.js?v=20261004-sky1"></script>
 <script>
   (() => {

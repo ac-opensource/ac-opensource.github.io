@@ -1,3 +1,37 @@
+.intro-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-basis: 100%;
+}
+.scene-identity .intro-actions .flight-entry {
+  background: none;
+  color: var(--blue);
+  backdrop-filter: none;
+  border: 0;
+  gap: 8px;
+  padding-inline: 0;
+}
+.flight-entry svg { width: 30px; height: 30px; }
+.flight-entry:is(:hover,:focus-visible) svg { background: var(--blue-faint); border-radius: 50%; }
+.scene-identity .intro-actions .intro-link { color: var(--muted); }
+@media (max-width: 767px) and (orientation: portrait) {
+  .scene-identity { top: 14px; }
+  .scene-identity h1 { font-size: clamp(32px, 8.8vw, 36px); }
+  .scene-identity .identity-actions { margin-top: 6px; row-gap: 0; }
+  .scene-identity > p:not(.eyebrow) { margin-top: 9px; line-height: 1.4; }
+}
+@media (max-width: 767px) and (orientation: landscape) {
+  .intro-actions { gap: 6px; }
+  .scene-identity .intro-actions a { font-size: .5rem; white-space: nowrap; }
+  .scene-identity .intro-actions .flight-entry { gap: 4px; }
+  .flight-entry svg { width: 20px; }
+  .scene-identity h1 { font-size: clamp(23px, 4vw, 28px); }
+  .scene-identity > p:not(.eyebrow) { font-size: .75rem; line-height: 1.4; }
+  .scene-identity .identity-actions { row-gap: 0; }
+  .scene-identity .identity-actions > a { padding-inline: 6px; gap: 6px; font-size: .55rem; }
+}
+
 .intro-page, #dashboard, .voyage { overflow-anchor: none; }
 .intro-page { margin: 0; background: #03050c; }
 .voyage {
@@ -30,6 +64,7 @@
   pointer-events: none;
 }
 #sky { background: radial-gradient(ellipse at 55% 39%, #10162a, #070a15 54%, #02040b); }
+.flight-trail { display: none; }
 .flight-window { z-index: 4; }
 .flight-window a { pointer-events: auto; }
 .flight-window, .voyage :is(h1,h2,figcaption,.location,.posts small) {
@@ -90,9 +125,10 @@
   height: 9px;
   border-radius: 50%;
   border: 1px solid #e5efff;
+  box-shadow: 0 0 3px 1px #03061299;
   background: var(--sky);
 }
-.flight-window nav a:is(:hover,:focus-visible,[aria-current]) { color: white; text-shadow: 0 1px 5px black; }
+.flight-window nav a:is(:hover,:focus-visible,[aria-current]) { color: white; text-shadow: 0 1px 6px black, 0 0 3px #030612; }
 .flight-window nav a:is(:hover,:focus-visible,[aria-current])::after { background: white; box-shadow: 0 0 12px #b2d9ff; }
 .voyage > section { min-height: var(--view); pointer-events: none; }
 .flight-plane {
@@ -164,11 +200,11 @@
   margin-bottom: .65em;
 }
 .projects a:is(:hover,:focus-visible) img { box-shadow: 0 0 0 5px #c9dbff42, 0 0 36px #7b9fff8a; }
-.projects a:nth-of-type(1) { left: 29%; top: 24%; }
-.projects a:nth-of-type(2) { left: 66%; top: 15%; }
-.projects a:nth-of-type(3) { left: 86%; top: 51%; }
-.projects a:nth-of-type(4) { left: 55%; top: 80%; }
-.projects a:nth-of-type(5) { left: 14%; top: 69%; }
+.projects a:nth-of-type(1) { left: 29%; top: 24%; --x: -40; --y: -65; --depth: .34; }
+.projects a:nth-of-type(2) { left: 66%; top: 15%; --x: 65; --y: -82; --depth: .12; }
+.projects a:nth-of-type(3) { left: 86%; top: 51%; --x: 88; --y: 20; --depth: .55; }
+.projects a:nth-of-type(4) { left: 55%; top: 80%; --x: 42; --y: 78; --depth: .43; }
+.projects a:nth-of-type(5) { left: 14%; top: 69%; --x: -82; --y: 33; --depth: .2; }
 .posts a {
   position: absolute;
   flex-direction: column;
@@ -201,11 +237,58 @@
 .moon { width: min(82%, 62svh, 740px); aspect-ratio: 1; text-align: center; }
 .moon img {
   border-radius: 50%;
-  width: 100%;
+  position: absolute;
+  width: 117.647%;
+  inset: -8.8235%;
   height: auto;
   display: block;
   mask-image: radial-gradient(closest-side, black 83%, transparent 88%);
 }
+.eyepiece {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #cedfff;
+  font: inherit;
+}
+.eyepiece:enabled { cursor: zoom-in; }
+.eyepiece[aria-pressed="true"] { cursor: zoom-out; }
+.eyepiece .lens {
+  display: block;
+  overflow: hidden;
+  border-radius: 50%;
+  position: absolute;
+  inset: 7.5%;
+  background: #060b16;
+  box-shadow: 0 0 40px 5px #a5cbff24;
+}
+.eyepiece[aria-pressed="true"] img { transform: translate(var(--aim-x), var(--aim-y)) scale(2.5); }
+.eyepiece svg { color: inherit; opacity: .68; }
+.flying .eyepiece svg { opacity: calc(.68 * var(--label)); }
+.eyepiece:is(:hover, :focus-visible, [aria-pressed="true"]) { color: #ffdda8; }
+.eyepiece .magnification {
+  position: absolute;
+  right: 3%;
+  bottom: 9%;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid #ffffff45;
+  border-radius: 2em;
+  background: #0c1427eb;
+  font: 600 .75rem/1.25 var(--display);
+  letter-spacing: .05em;
+}
+.eyepiece .magnification::before { content: "+"; font-size: 1rem; line-height: 1; }
+.eyepiece[aria-pressed="true"] .magnification::before { content: "−"; }
+.eyepiece:disabled .magnification { display: none; }
+.voyage .moon figcaption { margin-top: .6rem; }
 .voyage figcaption, .voyage .location { font-size: .64rem; color: #d7e4ff; }
 .landscape, #contact .flight-plane::before {
   position: absolute;
@@ -293,6 +376,22 @@
   }
   #dashboard + .flying .flight-window:not(:focus-within) > * { opacity: var(--arrival); }
   #dashboard + .flying .flight-window[data-entering] a { pointer-events: none; }
+  .flying .flight-trail {
+    display: block;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: var(--view);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .flying .projects { background: radial-gradient(ellipse, transparent 5%, #04091699 38%, transparent 76%); }
+  .flying .projects::before { display: none; }
+  .flying .posts svg path { stroke-dasharray: 1; stroke-dashoffset: var(--draw); }
+  .flying .projects a {
+    transform: translate(calc(var(--spread) * var(--x) * 1%), calc(var(--spread) * var(--y) * 1%))
+      scale(calc(1 + var(--spread) * var(--depth)));
+  }
   .flying .flight-plane { overflow: clip; }
   @media (pointer: coarse) {
     #dashboard[data-approach]::before {
@@ -316,7 +415,7 @@
   .voyage.flying > section:not(:last-child) { margin-bottom: calc(var(--view) * 1.12); }
   .flying :is(.art, .copy, .location) { opacity: var(--light, 1); transform: var(--pose); }
   .voyage.flying [data-distant] { pointer-events: none; }
-  .flying .art :is(span, figcaption) { opacity: var(--label); }
+  .flying .art :is(a span, figcaption, .magnification) { opacity: var(--label); }
   .flying #contact .flight-plane::before, .flying .landscape {
     opacity: var(--daylight);
     transform: var(--horizon);
@@ -400,7 +499,8 @@
   .voyage :is(h1,h2) { margin-bottom: .4rem; font-size: .62rem; }
   .art { width: min(95%, 72svh); }
   .posts { width: min(98%, 79svh); }
-  .moon { width: 55svh; }
+  .moon { width: 54svh; }
+  .voyage .moon figcaption { font-size: .55rem; letter-spacing: .04em; margin-top: .25rem; white-space: nowrap; }
   .projects img { width: 30px; }
   .projects a { font-size: .58rem; }
   .posts a { font-size: .75rem; }

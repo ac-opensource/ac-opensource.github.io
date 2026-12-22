@@ -13,25 +13,17 @@ html[data-logs-theme="dark"] {
   display: none;
 }
 
-@supports (animation-timeline: scroll()) {
-  html[data-logs-motion="on"] .lm-progress {
-    position: absolute;
-    right: 0;
-    bottom: -1px;
-    left: 0;
-    display: block;
-    height: 2px;
-    background: var(--lm-spectrum);
-    pointer-events: none;
-    transform-origin: 0 50%;
-    animation: lmProgress linear both;
-    animation-timeline: scroll(root block);
-  }
-}
-
-@keyframes lmProgress {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
+html[data-logs-motion="on"] .lm-progress:not([hidden]) {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  display: block;
+  height: 2px;
+  background: var(--lm-spectrum);
+  pointer-events: none;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
 }
 
 /* ---------- Galaxy formation ----------
@@ -84,6 +76,9 @@ html[data-logs-theme="dark"] {
 }
 
 @media screen {
+  html[data-logs-motion="on"] .galaxy-archive { isolation: isolate; }
+  html[data-logs-motion="on"] .galaxy-hero { isolation: auto; }
+
   .galaxy-hero__horizon {
     position: absolute;
     z-index: 2;
@@ -103,6 +98,7 @@ html[data-logs-theme="dark"] {
 
   .lm-stream {
     position: absolute;
+    z-index: 3;
     top: 0;
     left: calc(var(--edge) - var(--track));
     width: 1px;
@@ -129,7 +125,17 @@ html[data-logs-theme="dark"] {
     stroke-width: .8;
   }
 
+  .lm-stream svg,
+  .lm-stream i {
+    opacity: var(--launch, 0);
+  }
+
   .lm-stream path:first-child { stroke-opacity: .32; }
+  .lm-stream .lm-wake {
+    stroke-width: 1.4;
+    stroke-opacity: .85;
+    stroke-linecap: round;
+  }
   .lm-stream circle { fill: color-mix(in srgb, var(--tone) 66%, var(--ink)); }
   .galaxy-hero:has(+ .galaxy-index .lm-stream:not([hidden])) .galaxy-hero__index-link i { background: none; }
 

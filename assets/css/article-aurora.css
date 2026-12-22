@@ -59,7 +59,8 @@ body.article-aurora-page #site-topbar { background: rgba(250, 249, 244, .94); }
     column-gap: clamp(2.5rem, 6vw, 7rem);
   }
 }
-@media screen and (prefers-reduced-motion: no-preference) {
+.article-course { display: none; }
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .article-trajectory--desktop .article-trajectory__list::before {
     top: 1.4rem;
     bottom: 1.4rem;
@@ -81,16 +82,56 @@ body.article-aurora-page #site-topbar { background: rgba(250, 249, 244, .94); }
     box-shadow: 0 0 0 .25rem var(--article-blue-soft), 0 0 .75rem var(--article-blue);
     pointer-events: none;
   }
-  @media (max-width: 920px) {
-    .article-aurora-page #site-topbar::after {
-      content: "";
-      position: absolute;
-      inset: auto 0 -1px;
-      height: 2px;
-      background: linear-gradient(90deg, var(--article-rust), var(--article-blue));
-      transform: scaleX(var(--read, 0));
-      transform-origin: left;
-    }
+  .article-course {
+    position: absolute;
+    inset: auto 5px 2px;
+    display: block;
+    height: 1px;
+    background: var(--article-faint);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .article-course::before {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(90deg, var(--article-rust), var(--article-blue));
+    transform: scaleX(var(--read, 0));
+    transform-origin: left;
+  }
+  .article-course i,
+  .article-course::after {
+    position: absolute;
+    top: 50%;
+    width: 4px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    translate: -50% -50%;
+    background: color-mix(in srgb, var(--article-muted) 70%, var(--article-canvas));
+  }
+  .article-course i.passed {
+    background: var(--article-blue);
+  }
+  .article-course::after {
+    content: "";
+    left: calc(var(--read, 0) * 100%);
+    width: 6px;
+    background: var(--article-blue);
+    box-shadow: 0 0 0 .25rem var(--article-blue-soft), 0 0 .75rem var(--article-blue);
+  }
+  .article-region[data-debrief-variant="mission"] [data-debrief-heading] {
+    position: relative;
+  }
+  .article-region[data-debrief-variant="mission"] [data-debrief-heading]::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--article-rust), var(--article-blue));
+    transform: scaleX(var(--approach, 0));
+    transform-origin: left;
+    opacity: min(1, (1 - var(--approach, 0)) * 5);
+    pointer-events: none;
   }
   .article-region__hero--technical::after {
     transform: rotate(calc(14deg + var(--depth, 0) * 60deg)) scale(calc(1 + var(--depth, 0) * .4));
