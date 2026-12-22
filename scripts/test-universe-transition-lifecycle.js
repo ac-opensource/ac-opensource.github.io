@@ -145,8 +145,11 @@ for (const crossDocument of [false, true]) {
 
   const normal = createPage({ crossDocument });
   normal.click("/about.html");
-  if (crossDocument) { normal.frame(); normal.frame(); }
-  else normal.advance(1000);
+  if (crossDocument) {
+    normal.frame();
+    assert.equal(normal.navigations.length, 1, "The destination request starts on the first animation frame.");
+    normal.frame();
+  } else normal.advance(1000);
   assert.deepEqual(normal.navigations, ["https://example.test/about.html"], "Unchanged motion must preserve normal navigation.");
   normal.reduceMotion();
   assert.equal(normal.navigations.length, 1, "A completed departure must not replay on preference changes.");

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const express = require("express");
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 
 // Browser contract for the cosmic camera navigation: a route change is one
 // camera flight through the shared world, sampled here with the arrival's
@@ -327,6 +327,47 @@ async function assertSolidRenderer(page) {
   console.log("PASS material shader projection, depth, transparency, near clipping, pixel budget and context loss");
 }
 
+async function checkPhoneFlight(browser, origin, errors) {
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await pauseArrivalAnimations(phoneContext);
+  const phone = await phoneContext.newPage();
+  phone.on("pageerror", (error) => errors.push(error.message));
+  await phone.goto(`${origin}/resume.html`, { waitUntil: "load" });
+  await phone.route("**/contact.html", async (route) => {
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await route.continue();
+  });
+  await phone.evaluate(() => {
+    window.addEventListener("pageswap", () => {
+      const sky = document.querySelector('[data-universe-sky="universe-iris"]');
+      const { data } = sky.getContext("2d").getImageData(sky.width >> 1, sky.height >> 1, 1, 1);
+      sessionStorage.setItem("departureAlpha", data[3]);
+    }, { once: true });
+  });
+  await Promise.all([
+    phone.waitForURL("**/contact.html", { waitUntil: "commit" }),
+    phone.locator('#site-nav-mobile a[href="/contact.html"]').tap(),
+  ]);
+  await waitForArrival(phone);
+  const handoff = await phone.evaluate(() => ({
+    alpha: Number(sessionStorage.getItem("departureAlpha")),
+    progress: window.UniversePerspective.snapshot().lastTravel.handoff,
+    clocks: window.__universeFlightAnimations.map(animation => animation.currentTime / animation.effect.getTiming().duration),
+  }));
+  assert.equal(handoff.alpha, 255, "The sky covers the old page before the browser swaps documents.");
+  assert(handoff.progress >= 0.1 && handoff.progress < 0.5, "The source dissolves while the response is pending.");
+  assert.equal(handoff.clocks.length, 4, "Both pages and both headers have animation clocks.");
+  assert(handoff.clocks.every(t => Math.abs(t - handoff.progress) < 0.001), "Pages and headers resume at the departing camera position.");
+  assertIdentity((await seek(phone, 0)).old, "The phone source starts in place");
+  for (const progress of [0.2, 0.4, 0.6, 0.8]) await seek(phone, progress);
+  const phoneLanding = await seek(phone, 1);
+  assertIdentity(phoneLanding.next, "The phone destination lands without perspective distortion");
+  assert(Math.abs(phoneLanding.next.scale - 1) < 0.001, "Phones land the destination in place too.");
+  await finishFlight(phone);
+  await phoneContext.close();
+  console.log(`PASS ${browser.browserType().name()} phone flight starts while loading, resumes and lands in place`);
+}
+
 async function main() {
   const app = express();
   app.use(express.static(path.resolve(__dirname, "..", process.env.SITE_ROOT || "dist")));
@@ -586,25 +627,13 @@ async function main() {
     await calmContext.close();
     console.log("PASS reduced motion keeps native navigation");
 
-    // Phones project the world against their long edge.
-    const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-    await pauseArrivalAnimations(phoneContext);
-    const phone = await phoneContext.newPage();
-    phone.on("pageerror", (error) => errors.push(error.message));
-    await phone.goto(`${origin}/resume.html`, { waitUntil: "load" });
-    await Promise.all([
-      phone.waitForURL("**/contact.html", { waitUntil: "commit" }),
-      phone.locator('#site-nav-mobile a[href="/contact.html"]').click(),
-    ]);
-    await waitForArrival(phone);
-    assertIdentity((await seek(phone, 0)).old, "The phone source starts in place");
-    for (const progress of [0.2, 0.4, 0.6, 0.8]) await seek(phone, progress);
-    const phoneLanding = await seek(phone, 1);
-    assertIdentity(phoneLanding.next, "The phone destination lands without perspective distortion");
-    assert(Math.abs(phoneLanding.next.scale - 1) < 0.001, "Phones land the destination in place too.");
-    await finishFlight(phone);
-    await phoneContext.close();
-    console.log("PASS phone flight lands in place");
+    await checkPhoneFlight(browser, origin, errors);
+    const webkitBrowser = await webkit.launch();
+    try {
+      await checkPhoneFlight(webkitBrowser, origin, errors);
+    } finally {
+      await webkitBrowser.close();
+    }
 
     const fallbackContext = await browser.newContext({ viewport: VIEWPORT });
     await fallbackContext.route("**/assets/js/universe-solid-field.js*", route => route.fulfill({

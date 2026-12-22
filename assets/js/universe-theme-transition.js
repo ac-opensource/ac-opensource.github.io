@@ -5,10 +5,8 @@
   // the current page collapses into its object, the camera turns toward the
   // destination through a shared 3D sky, then its object opens into the page.
   //
-  // Chromium and Safari fly the whole path inside one cross-document view
-  // transition: the old page is a snapshot placed in the world, the new page is
-  // live, and a canvas renders the sky between them. Other browsers split the
-  // same flight across the two documents and hand off in open space.
+  // The departing page flies while the destination loads. At pageswap the
+  // arriving view transition takes over at the last painted camera position.
 
   const root = document.documentElement;
   const touch = window.matchMedia("(pointer: coarse)");
@@ -22,10 +20,9 @@
   const RHO = 2.2;
   const IRIS_MS = 180;
   const IRIS_CLOSE = 0.72;
-  const FALLBACK_HANDOFF = 0.44;
-  const FALLBACK_DEPARTURE_MS = 460;
+  const MAX_HANDOFF = 0.44;
+  const MAX_DEPARTURE_MS = 460;
   const ABANDONED_DEPARTURE_MS = 6000;
-  const ARRIVAL_HOLD_LIMIT_MS = 420;
   const LENS_CORE = 0.6;
   const LENS_SHOULDER = 0.82;
   const LENS_SHOULDER_ALPHA = 0.5;
@@ -1408,11 +1405,6 @@
     return pages;
   }
 
-  function pageWeights(plan, camera, t = 0) {
-    const pages = pageStates(plan, camera, Infinity, t);
-    return { from: pages.source.opacity, to: pages.target.opacity };
-  }
-
   function landmarkGlowWeight(kind, night) {
     const daylight = { supernova: 0.42, nebula: 0.3, galaxy: 0.22, star: 0.18 }[kind] || 0.08;
     return Math.max(night, daylight);
@@ -1555,6 +1547,7 @@
     }
 
     function drawStars(camera, previous, colors, layer, speed) {
+      if (layer === "near" && speed <= 0.08) return;
       collectStars(camera, previous, colors, layer, speed);
       context.lineCap = "round";
       buckets.forEach((bucket) => {
@@ -2033,7 +2026,7 @@
       context.textAlign = "start";
     }
 
-    return { resize, clear, drawWorld, drawStars, cutLens, drawHud, begin, context };
+    return { resize, clear, fillSky, drawWorld, drawStars, cutLens, drawHud, begin, context };
   }
 
   // ---------------------------------------------------------------------------
@@ -2070,13 +2063,18 @@
     try { canvas?.remove?.(); } catch (_error) { /* already detached */ }
   }
 
+  function cancelSceneFrame(scene) {
+    if (scene.frame) window.cancelAnimationFrame?.(scene.frame);
+    if (scene.frameTimer) window.clearTimeout(scene.frameTimer);
+  }
+
   function stopScene() {
     const scene = activeScene;
     activeScene = null;
     if (!scene) return;
     scene.stopped = true;
     scene.removeFastForward?.();
-    if (scene.frame) window.cancelAnimationFrame?.(scene.frame);
+    cancelSceneFrame(scene);
     scene.layers.forEach(removeLayer);
     scene.animations?.forEach((animation) => {
       try { animation.cancel(); } catch (_error) { /* finished with the transition */ }
@@ -2096,97 +2094,57 @@
     return cameraAt(plan, Math.max(0, t - 0.03));
   }
 
-  // Phase A: the click is answered on the same frame. The current page becomes
-  // a lens — sky closes in at its edges and the scope locks onto the
-  // destination — while the next document is fetched.
-  function startIris(travel) {
-    stopScene();
-    if (!document.body || typeof document.createElement !== "function") return;
-    const canvas = createLayer("universe-iris", 47);
-    const sky = createSky(canvas, { dpr: window.devicePixelRatio || 1 });
-    if (!sky) {
-      removeLayer(canvas);
-      return;
-    }
-    const viewport = travel.viewport;
-    const plan = planFlight(travel, null, viewport);
-    prepareLandmarks([plan.from.landmark.kind, plan.to.landmark.kind]);
-    const full = fullLens(plan.sourceFocus, viewport);
-    const scene = { kind: "iris", layers: [canvas], started: now(), stopped: false, frame: 0, travel, plan, iris: 1, lock: 0 };
-    activeScene = scene;
-    sky.resize(viewport);
-    const colors = palette(plan.fromDark);
-    const draw = () => {
-      if (scene.stopped) return;
-      const elapsed = now() - scene.started;
-      const amount = irisEase(clamp(elapsed / IRIS_MS, 0, 1));
-      scene.iris = lerp(1, IRIS_CLOSE, amount);
-      scene.lock = clamp(elapsed / 520, 0, 1);
-      sky.drawWorld(plan.start, plan.start, colors, plan, 0, 0, pageWeights(plan, plan.start));
-      sky.cutLens({ x: plan.sourceFocus.x, y: plan.sourceFocus.y, radius: full * scene.iris, strength: 1 });
-      sky.drawHud(plan.start, colors, plan, 0, scene.lock);
-    };
-    scene.draw = draw;
-    const tick = () => {
-      draw();
-      if (!scene.stopped && now() - scene.started < 1400) scene.frame = window.requestAnimationFrame(tick);
-    };
-    tick();
-  }
-
-  // Fallback for documents without cross-document view transitions: the old
-  // page plays the first part of the flight over itself and hands off once it
-  // has dissolved into its landmark.
-  function startDepartureFlight(travel, onHandoff) {
+  function startDepartureFlight(plan, onHandoff) {
     stopScene();
     const canvas = createLayer("universe-iris", 2147483000);
     const sky = createSky(canvas, { dpr: window.devicePixelRatio || 1 });
     if (!sky) {
-      // Without a sky the departure keeps its normal timing; the scheduled
-      // handoff still navigates.
       removeLayer(canvas);
       return;
     }
-    const viewport = travel.viewport;
-    const plan = planFlight(travel, null, viewport);
-    prepareLandmarks([plan.from.landmark.kind, plan.to.landmark.kind]);
-    sky.resize(viewport);
-    const span = Math.min(FALLBACK_DEPARTURE_MS, plan.duration * FALLBACK_HANDOFF);
-    const handoff = span / plan.duration;
-    travel.handoff = handoff;
-    travel.duration = plan.duration;
-    const scene = { kind: "departure", layers: [canvas], started: now(), stopped: false, frame: 0 };
+    sky.resize(plan.viewport);
+    const limit = Math.min(MAX_HANDOFF, MAX_DEPARTURE_MS / plan.duration);
+    const scene = { kind: "departure", layers: [canvas], started: now(), stopped: false, frame: 0, handoff: 0 };
     activeScene = scene;
-    let handedOff = false;
     const tick = () => {
       if (scene.stopped) return;
-      const t = clamp((now() - scene.started) / plan.duration, 0, handoff);
-      renderOverlayFrame(sky, plan, t, plan.start, plan.sourceFocus, t * plan.duration / 520);
-      if (t >= handoff) {
-        if (!handedOff) {
-          handedOff = true;
-          onHandoff();
-        }
+      cancelSceneFrame(scene);
+      const elapsed = Math.max(16, now() - scene.started);
+      const t = Math.min(limit, elapsed / plan.duration);
+      scene.iris = lerp(1, IRIS_CLOSE, irisEase(elapsed / IRIS_MS));
+      scene.lock = clamp(0.14 + elapsed / 520, 0, 1);
+      renderOverlayFrame(sky, plan, t, scene);
+      scene.handoff = t;
+      if (t >= limit) {
+        onHandoff?.();
         return;
       }
       scene.frame = window.requestAnimationFrame(tick);
+      // WebKit can suspend animation frames while the document request is pending.
+      if (!onHandoff) scene.frameTimer = window.setTimeout(tick, 32);
     };
-    tick();
+    scene.frame = window.requestAnimationFrame(tick);
   }
 
-  function renderOverlayFrame(sky, plan, t, pageCam, focus, lock) {
+  function renderOverlayFrame(sky, plan, t, departure = null) {
     const camera = cameraAt(plan, t);
     const colors = palette(darknessAt(plan, t));
+    const irisLimit = departure ? fullLens(plan.sourceFocus, plan.viewport) * departure.iris : Infinity;
+    const pages = pageStates(plan, camera, irisLimit, t);
+    const page = departure ? pages.source : pages.target;
+    const opening = departure && (!departure.handoff || page.opacity > 0.85);
+    const previous = shutterCamera(plan, t);
     const speed = speedAt(plan, t);
-    const weights = pageWeights(plan, camera, t);
-    sky.drawWorld(camera, shutterCamera(plan, t), colors, plan, t, speed, weights);
-    const page = pageState(pageCam, camera, focus, plan.viewport, {
-      enclosing: pageCam === plan.start ? plan.sourceEncloses : plan.targetEncloses,
-    });
-    page.opacity *= pageCam === plan.start ? 1 - smoothstep(0, 0.1, t) : smoothstep(0.82, 1, t);
+    // Paint the lens and reticle before setting up the largely hidden 3D scene.
+    if (opening) {
+      sky.fillSky(colors);
+    } else {
+      const weights = { from: pages.source.opacity, to: pages.target.opacity };
+      sky.drawWorld(camera, previous, colors, plan, t, speed, weights);
+    }
     sky.cutLens({ x: page.lensX, y: page.lensY, radius: page.radius * page.lensScale, strength: page.opacity });
-    sky.drawStars(camera, shutterCamera(plan, t), colors, "near", speed);
-    sky.drawHud(camera, colors, plan, t, lock, weights.to);
+    if (!opening) sky.drawStars(camera, previous, colors, "near", speed);
+    sky.drawHud(camera, colors, plan, t, departure?.lock ?? 2, pages.target.opacity);
   }
 
   function startFallbackArrival(record) {
@@ -2201,7 +2159,7 @@
     const plan = planFlight(record, null, viewport);
     prepareLandmarks([plan.from.landmark.kind, plan.to.landmark.kind]);
     sky.resize(viewport);
-    const handoff = clamp(record.handoff || FALLBACK_HANDOFF, 0, 0.9);
+    const handoff = clamp(record.handoff || MAX_HANDOFF, 0, 0.9);
     const scene = { kind: "fallback-arrival", layers: [canvas], started: 0, stopped: false, frame: 0, plan };
     activeScene = scene;
     let focusMeasured = false;
@@ -2210,26 +2168,21 @@
         focusMeasured = true;
         correctLanding(plan, measureFocus(plan.to, viewport), Math.max(t, handoff));
       }
-      renderOverlayFrame(sky, plan, t, landingCamera(plan), plan.targetFocus, 2);
+      renderOverlayFrame(sky, plan, t);
     };
     render(handoff);
-    const begin = () => {
+    scene.started = now();
+    const tick = () => {
       if (scene.stopped) return;
-      scene.started = now();
-      const tick = () => {
-        if (scene.stopped) return;
-        const t = handoff + (now() - scene.started) / plan.duration;
-        if (t >= 1) {
-          clearTravelState({ generation: arrivalGeneration });
-          return;
-        }
-        render(t);
-        scene.frame = window.requestAnimationFrame(tick);
-      };
+      const t = handoff + (now() - scene.started) / plan.duration;
+      if (t >= 1) {
+        clearTravelState({ generation: arrivalGeneration });
+        return;
+      }
+      render(t);
       scene.frame = window.requestAnimationFrame(tick);
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin, { once: true });
-    else begin();
+    scene.frame = window.requestAnimationFrame(tick);
     return true;
   }
 
@@ -2300,7 +2253,9 @@
   function startViewTransitionArrival(transition, record) {
     stopScene();
     const viewport = viewportSize();
-    const plan = planFlight(record, measureFocus(destinationForRecord(record.to, record.toPath), viewport), viewport);
+    const plan = planFlight(record, null, viewport);
+    const handoff = clamp(record.handoff || 0, 0, MAX_HANDOFF);
+    const elapsed = handoff * plan.duration;
     const irisLimit = fullLens(plan.sourceFocus, viewport) * clamp(record.iris || 1, IRIS_CLOSE, 1);
     const back = createLayer("universe-cosmos", 46);
     const front = createLayer("universe-cosmos-near", 49);
@@ -2319,7 +2274,7 @@
     frontSky.resize(viewport);
     const scene = { kind: "arrival", layers: [back, front], stopped: false, frame: 0, plan, animations: [] };
     activeScene = scene;
-    const lockOffset = clamp(record.lock || 0, 0, 1);
+    const lockOffset = clamp(record.lock || 0, 0, 1) - elapsed / 520;
     const render = (t) => {
       const camera = cameraAt(plan, t);
       const previous = shutterCamera(plan, t);
@@ -2332,13 +2287,13 @@
       frontSky.drawStars(camera, previous, colors, "near", speed);
       frontSky.drawHud(camera, colors, plan, t, lockOffset + t * plan.duration / 520, weights.to);
     };
-    render(0);
+    render(handoff);
     lastTravel = Object.freeze({ ...lastTravel, duration: plan.duration });
 
     transition.ready.then(() => {
       if (scene.stopped) return;
       const settledFocus = measureFocus(plan.to, viewport);
-      correctLanding(plan, settledFocus, 0);
+      correctLanding(plan, settledFocus, handoff > 0.1 ? handoff : 0);
       const frames = arrivalKeyframes(plan, irisLimit);
       const oldPage = animatePseudo("::view-transition-old(root)", frames.old, plan.duration);
       const newPage = animatePseudo("::view-transition-new(root)", frames.next, plan.duration);
@@ -2352,39 +2307,8 @@
       ], plan.duration);
       scene.animations = [oldPage, newPage, hudOut, hudIn].filter(Boolean);
       const clock = newPage || oldPage;
-      // Hold on the opening frame until the arriving document has run its
-      // start-up scripts: a beat of stillness reads as the scope settling,
-      // a stall mid-flight would read as a dropped frame. Paused animations
-      // keep the transition alive while it waits.
-      const holdStarted = now();
-      const held = [];
-      let released = false;
-      const release = () => {
-        if (released || scene.stopped) return;
-        released = true;
-        if (lastFlightStats) lastFlightStats.holdMs = Math.round(now() - holdStarted);
-        // Resume only what the hold paused; anything else paused the flight
-        // deliberately (developer tools, tests) and keeps control of it.
-        held.forEach((animation) => {
-          try { if (animation.playState === "paused") animation.play(); } catch (_error) { /* finished with the transition */ }
-        });
-      };
-      if (document.readyState === "loading") {
-        scene.animations.forEach((animation) => {
-          try {
-            if (animation.playState !== "running") return;
-            animation.pause();
-            held.push(animation);
-          } catch (_error) { /* finished with the transition */ }
-        });
-        document.addEventListener("DOMContentLoaded", () => {
-          window.requestAnimationFrame(() => window.requestAnimationFrame(release));
-        }, { once: true });
-        schedule(release, ARRIVAL_HOLD_LIMIT_MS);
-      } else {
-        released = true;
-      }
-      const started = now();
+      if (elapsed) scene.animations.forEach((animation) => { animation.currentTime = elapsed; });
+      const started = now() - elapsed;
       // Frame accounting for tests and tuning: what the sky costs, and the
       // longest gap the page's own start-up work forced between frames.
       const stats = { frames: 0, renderMs: 0, maxRenderMs: 0, maxGapMs: 0, holdMs: 0, duration: plan.duration };
@@ -2393,7 +2317,7 @@
       const tick = () => {
         if (scene.stopped) return;
         const frameStart = now();
-        if (previousFrame && released) stats.maxGapMs = Math.max(stats.maxGapMs, frameStart - previousFrame);
+        if (previousFrame) stats.maxGapMs = Math.max(stats.maxGapMs, frameStart - previousFrame);
         previousFrame = frameStart;
         const time = clock && Number.isFinite(Number(clock.currentTime)) ? Number(clock.currentTime) : now() - started;
         const t = clamp(time / plan.duration, 0, 1);
@@ -2405,7 +2329,7 @@
         // Runs until the transition ends, so a paused flight can be scrubbed.
         scene.frame = window.requestAnimationFrame(tick);
       };
-      tick();
+      scene.frame = window.requestAnimationFrame(tick);
       installFastForward(scene);
     }, () => {
       stopScene();
@@ -2484,7 +2408,7 @@
     record.targetBehind = !projectPoint(plan.start, target.landmark, viewport).visible;
     record.fromPosition = { x: source.landmark.x, y: source.landmark.y, z: source.landmark.z };
     record.toPosition = { x: target.landmark.x, y: target.landmark.y, z: target.landmark.z };
-    return record;
+    return { travel: record, plan };
   }
 
   function applyTravel(travel) {
@@ -2621,14 +2545,13 @@
     }
   }
 
-  function syncIrisIntoRecord() {
-    const travel = lastTravel;
+  function storeDepartureProgress() {
     const scene = activeScene;
-    if (!travel || !scene || scene.kind !== "iris") return;
-    scene.draw?.();
-    const updated = { ...travel, iris: Number(scene.iris.toFixed(4)), lock: Number(scene.lock.toFixed(4)) };
-    lastTravel = updated;
-    storeArrival(updated);
+    if (!lastTravel || scene?.kind !== "departure" || !scene.handoff) return;
+    cancelSceneFrame(scene);
+    const { iris, lock, handoff } = scene;
+    lastTravel = { ...lastTravel, iris, lock, handoff };
+    storeArrival(lastTravel);
   }
 
   function beginDeparture(event, anchor, targetUrl, target) {
@@ -2641,7 +2564,7 @@
       transitionInFlight = false;
     }
 
-    const travel = createTravel(currentDestination(), target, targetUrl);
+    const { travel, plan } = createTravel(currentDestination(), target, targetUrl);
     travel.retargeted = retargeted;
     transitionInFlight = true;
     applyTravel(travel);
@@ -2658,10 +2581,8 @@
     event.preventDefault();
     pendingDeparture = { generation, href: targetUrl.href };
     if (root.dataset.universeCrossDocument === "true") {
-      try { startIris(travel); } catch (_error) { stopScene(); }
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-        completeDeparture(generation);
-      }));
+      try { startDepartureFlight(plan); } catch (_error) { stopScene(); }
+      window.requestAnimationFrame(() => completeDeparture(generation));
       schedule(() => clearTravelState({ generation }), ABANDONED_DEPARTURE_MS);
       return;
     }
@@ -2670,12 +2591,12 @@
     const handoff = () => {
       if (handedOff) return;
       handedOff = true;
-      storeArrival(travel);
+      storeDepartureProgress();
       completeDeparture(generation);
     };
-    try { startDepartureFlight(travel, handoff); } catch (_error) { stopScene(); }
-    schedule(handoff, FALLBACK_DEPARTURE_MS + 40);
-    schedule(() => clearTravelState({ generation }), FALLBACK_DEPARTURE_MS + 1200);
+    try { startDepartureFlight(plan, handoff); } catch (_error) { stopScene(); }
+    schedule(handoff, MAX_DEPARTURE_MS + 40);
+    schedule(() => clearTravelState({ generation }), MAX_DEPARTURE_MS + 1200);
   }
 
   function ensureStylesheet() {
@@ -2748,7 +2669,7 @@
     if (event.viewTransition) activeViewTransition = event.viewTransition;
     if (motionIsReduced() || !event.viewTransition) return;
     if (root.dataset.universeMotion === "depart") {
-      syncIrisIntoRecord();
+      storeDepartureProgress();
       return;
     }
     const entryUrl = event.activation?.entry?.url;
@@ -2758,7 +2679,7 @@
     if (targetUrl.origin !== window.location.origin) return;
     const target = destinationForLocation(targetUrl.pathname, targetUrl.hash);
     if (!target || normalizedPath(targetUrl.pathname) === normalizedPath(window.location.pathname)) return;
-    const travel = createTravel(currentDestination(), target, targetUrl);
+    const { travel } = createTravel(currentDestination(), target, targetUrl);
     lastTravel = travel;
     storeArrival(travel);
   });
@@ -2839,7 +2760,7 @@
   // Warm the sprites for this page's neighbourhood while the visitor reads, so
   // the first click never pays for them.
   function warmSprites() {
-    if (motionIsReduced()) return;
+    if (motionIsReduced() || transitionInFlight) return;
     const kinds = new Set([currentDestination().landmark.kind, "orbital", "supernova", "nebula", "galaxy"]);
     try { prepareLandmarks([...kinds]); prepareNebulaVolume(); prepareSolidField(); } catch (_error) { /* rendered lazily instead */ }
   }
