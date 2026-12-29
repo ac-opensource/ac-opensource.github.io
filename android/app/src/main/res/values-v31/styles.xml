@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Orbit" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/deep_space</item>
+        <item name="android:windowBackground">@color/deep_space</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

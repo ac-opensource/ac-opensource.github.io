@@ -7,16 +7,17 @@ const CHECK_EXTERNAL_LINKS = process.env.CHECK_EXTERNAL_LINKS === '1';
 const BIG_BANG_SESSION_KEY = 'ac.bigBangPortfolioPlayed.v1';
 const siteRoot = path.resolve(__dirname, '..', process.env.SITE_ROOT || '.');
 const postsManifestPath = path.join(siteRoot, 'blog', 'posts.json');
-const homepageSocialImageUrl = 'https://ac-opensource.github.io/assets/images/og/home-orbital-dashboard-hero.png';
+const homepageSocialImageUrl = 'https://ac-opensource.github.io/assets/images/og/home-orbital-20260908.png';
 const socialPreviewContracts = [
-  { path: '/', canonicalUrl: 'https://ac-opensource.github.io/', image: 'home-orbital-dashboard-hero.png' },
-  { path: '/work.html', canonicalUrl: 'https://ac-opensource.github.io/work.html', image: 'work-delivery-system.png' },
+  { path: '/', canonicalUrl: 'https://ac-opensource.github.io/', image: 'home-orbital-20260908.png' },
+  { path: '/work.html', canonicalUrl: 'https://ac-opensource.github.io/work.html', image: 'work-supernova-20260908.png' },
   { path: '/blog/', canonicalUrl: 'https://ac-opensource.github.io/blog/', image: 'logs-spiral-galaxy.png' },
-  { path: '/about.html', canonicalUrl: 'https://ac-opensource.github.io/about.html', image: 'about-stellar-tree.png' },
-  { path: '/contact.html', canonicalUrl: 'https://ac-opensource.github.io/contact.html', image: 'contact-payload-integration.png' },
-  { path: '/resume.html', canonicalUrl: 'https://ac-opensource.github.io/resume.html', image: 'resume-flight-recorder.png' },
+  { path: '/about.html', canonicalUrl: 'https://ac-opensource.github.io/about.html', image: 'about-butterfly-nebula-20260908.png' },
+  { path: '/contact.html', canonicalUrl: 'https://ac-opensource.github.io/contact.html', image: 'contact-payload-integration-20260908.png' },
+  { path: '/resume.html', canonicalUrl: 'https://ac-opensource.github.io/resume.html', image: 'resume-flight-recorder-20260908.png' },
   { path: '/signals.html', canonicalUrl: 'https://ac-opensource.github.io/signals.html', image: 'signals-registry.png' },
-  { path: '/skills-graph.html', canonicalUrl: 'https://ac-opensource.github.io/about.html#profile-map', image: 'about-stellar-tree.png' },
+  { path: '/search.html', canonicalUrl: 'https://ac-opensource.github.io/search.html', image: 'search-evidence-field.png' },
+  { path: '/skills-graph.html', canonicalUrl: 'https://ac-opensource.github.io/about.html#profile-map', image: 'about-butterfly-nebula-20260908.png' },
 ].map((contract) => ({
   ...contract,
   imagePath: path.join(siteRoot, 'assets', 'images', 'og', contract.image),
@@ -24,18 +25,25 @@ const socialPreviewContracts = [
 }));
 let STATIC_BLOG_POST_PATH = '/blog/post.html';
 let GENERATED_BLOG_POST_PATHS = [];
+let GENERATED_BLOG_POSTS = [];
 
 try {
   const manifest = JSON.parse(fs.readFileSync(postsManifestPath, 'utf8'));
   if (Array.isArray(manifest) && manifest.length > 0 && manifest[0].slug) {
-    GENERATED_BLOG_POST_PATHS = manifest
-      .filter((post) => post && post.slug)
-      .map((post) => `/blog/${encodeURIComponent(post.slug)}.html`);
+    GENERATED_BLOG_POSTS = manifest.filter((post) => post && post.slug && post.title);
+    GENERATED_BLOG_POST_PATHS = GENERATED_BLOG_POSTS.map((post) => `/blog/${encodeURIComponent(post.slug)}.html`);
     STATIC_BLOG_POST_PATH = GENERATED_BLOG_POST_PATHS[0];
   }
 } catch (_error) {
   // Fall back to the dynamic route if manifest is unavailable.
 }
+
+const generatedPostSocialPreviewContracts = GENERATED_BLOG_POSTS.map((post) => ({
+  ...post,
+  path: `/blog/${encodeURIComponent(post.slug)}.html`,
+  imagePath: path.join(siteRoot, 'assets', 'images', 'og', 'posts', `${post.slug}.png`),
+  imageUrl: `https://ac-opensource.github.io/assets/images/og/posts/${post.slug}.png`,
+}));
 
 const routes = [
   { path: '/', name: 'home' },
@@ -72,7 +80,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     timeout: 20000,
   });
 
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const desktop = await browser.newContext({ viewport: { width: 1600, height: 1100 } });
   const mobile = await browser.newContext({ viewport: { width: 430, height: 932 } });
 
@@ -153,38 +161,93 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     }
   }
 
-  async function seekUniverseTransition(targetPage, progress) {
-    await targetPage.waitForFunction(() => {
-      const animation = document.getAnimations({ subtree: true })
-        .find((candidate) => candidate.animationName === 'universe-search-sky');
-      return Number(animation?.effect?.getComputedTiming().duration) > 0;
-    }, null, { timeout: 2500 });
-    await targetPage.evaluate(async (targetProgress) => {
-      document.getAnimations({ subtree: true })
-        .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition'))
-        .forEach((animation) => {
-          const duration = Number(animation.effect?.getComputedTiming().duration);
-          if (!(duration > 0)) return;
-          animation.pause();
-          animation.currentTime = duration * targetProgress;
-        });
-      await new Promise(requestAnimationFrame);
-    }, progress);
+  // Route travel is a fade-through: the destination waits under a cover and is
+  // then revealed by compositor animations on real elements. Hold every one of
+  // them at the same moment of the reveal so a frame can be inspected.
+  const universeRevealAnimations = `(() => document.getAnimations({ subtree: true }).filter((animation) => {
+    const target = animation.effect?.target;
+    return /^universe-/.test(animation.animationName || '')
+      || Boolean(target?.closest?.('[data-universe-depth-field], [data-universe-target-visual], [data-universe-copy]'));
+  }))()`;
+
+  async function seekUniverseReveal(targetPage, progress) {
+    await targetPage.waitForFunction(
+      () => document.documentElement.dataset.universePhase === 'reveal',
+      null,
+      { timeout: 4000 }
+    );
+    await targetPage.evaluate(({ targetProgress, animations }) => {
+      const duration = Number(window.UniversePerspective?.snapshot().lastTravel?.duration) || 720;
+      // eslint-disable-next-line no-eval
+      (0, eval)(animations).forEach((animation) => {
+        animation.pause();
+        animation.currentTime = duration * targetProgress;
+      });
+    }, { targetProgress: progress, animations: universeRevealAnimations });
   }
 
-  async function resumeUniverseTransition(targetPage) {
-    await targetPage.evaluate(() => {
-      document.getAnimations({ subtree: true })
-        .filter((animation) => (
-          animation.effect?.pseudoElement?.startsWith('::view-transition')
-            && animation.playState === 'paused'
-        ))
-        .forEach((animation) => animation.play());
-    });
+  // Let go of the held frame. Animations that a script has taken control of
+  // outlive the styles that created them, so they are cancelled rather than
+  // resumed: the page lands on its resting state and the controller's own
+  // settlement still has to clear the travel state.
+  async function resumeUniverseReveal(targetPage) {
+    await targetPage.evaluate((animations) => {
+      // eslint-disable-next-line no-eval
+      (0, eval)(animations)
+        .filter((animation) => animation.playState === 'paused')
+        .forEach((animation) => animation.cancel());
+    }, universeRevealAnimations);
   }
+
+  // What a reveal frame looks like, read from the live elements.
+  const readUniverseReveal = `(() => {
+    const root = document.documentElement;
+    const read = (element) => {
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform);
+      const translate = style.translate === 'none' ? [0, 0] : style.translate.split(' ').map(Number.parseFloat);
+      return {
+        animationName: style.animationName,
+        opacity: Number(style.opacity),
+        scale: style.scale === 'none' ? 1 : Number.parseFloat(style.scale),
+        shift: Math.hypot(translate[0] || 0, translate[1] || 0),
+        x: matrix.m41,
+        y: matrix.m42,
+        zIndex: style.zIndex,
+      };
+    };
+    const header = document.querySelector('#site-topbar, .site-topbar, .signals-topbar');
+    const copy = [...document.querySelectorAll('[data-universe-copy]')];
+    return {
+      phase: root.dataset.universePhase || null,
+      veil: read(document.querySelector('[data-universe-veil]')),
+      far: read(document.querySelector('[data-universe-depth-plane="far"]')),
+      middle: read(document.querySelector('[data-universe-depth-plane="middle"]')),
+      near: read(document.querySelector('[data-universe-depth-plane="near"]')),
+      target: read(document.querySelector('[data-universe-target-cue]')),
+      supernova: read(document.querySelector('[data-universe-work-supernova]')),
+      visual: read(document.querySelector('[data-universe-target-visual]')),
+      visualCount: document.querySelectorAll('[data-universe-target-visual]').length,
+      copyCount: copy.length,
+      firstCopy: read(copy[0]),
+      lastCopy: read(copy[copy.length - 1]),
+      header: header ? {
+        opacity: Number(getComputedStyle(header).opacity),
+        zIndex: Number(getComputedStyle(header).zIndex),
+        viewTransitionName: getComputedStyle(header).viewTransitionName,
+      } : null,
+      fieldZIndex: Number(getComputedStyle(document.querySelector('[data-universe-depth-field]')).zIndex),
+      pseudoAnimations: document.getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition')).length,
+    };
+  })()`;
 
   const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  for (const socialImagePath of new Set(socialPreviewContracts.map(({ imagePath }) => imagePath))) {
+  for (const socialImagePath of new Set([
+    ...socialPreviewContracts.map(({ imagePath }) => imagePath),
+    ...generatedPostSocialPreviewContracts.map(({ imagePath }) => imagePath),
+  ])) {
     if (!fs.existsSync(socialImagePath)) {
       failures.push(`Social preview image is missing: ${path.relative(siteRoot, socialImagePath)}`);
       continue;
@@ -256,6 +319,42 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     );
   }
 
+  const decodeHtmlEntities = (value) => String(value || '')
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&');
+  const postSocialImages = new Set();
+  for (const contract of generatedPostSocialPreviewContracts) {
+    const response = await api.get(contract.path);
+    const html = await response.text();
+    const image = readMetaContent(html, 'property', 'og:image');
+    const imageAlt = readMetaContent(html, 'property', 'og:image:alt');
+    const twitterImage = readMetaContent(html, 'name', 'twitter:image');
+    const twitterAlt = readMetaContent(html, 'name', 'twitter:image:alt');
+    const structuredData = [...html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)]
+      .map((match) => {
+        try { return JSON.parse(match[1]); } catch (_error) { return null; }
+      })
+      .find((node) => node?.['@type'] === 'BlogPosting');
+    await assert(
+      response.ok()
+        && image === contract.imageUrl
+        && twitterImage === contract.imageUrl
+        && imageAlt === twitterAlt
+        && decodeHtmlEntities(imageAlt).includes(contract.title)
+        && structuredData?.image === contract.imageUrl
+        && !postSocialImages.has(image),
+      `${contract.path}: article social preview is missing, shared, or stale: ${JSON.stringify({ image, imageAlt, twitterImage, structuredImage: structuredData?.image })}`
+    );
+    postSocialImages.add(image);
+  }
+  await assert(
+    postSocialImages.size === generatedPostSocialPreviewContracts.length,
+    `Published articles must have one unique social preview each; found ${postSocialImages.size} for ${generatedPostSocialPreviewContracts.length} posts`
+  );
+
   async function prepareForScreenshot(targetPage) {
     await targetPage.evaluate(async () => {
       const images = Array.from(document.images);
@@ -322,6 +421,21 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   const bigBangContext = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   const bigBangPage = await bigBangContext.newPage();
   bigBangPage.on('pageerror', (error) => failures.push(`Big Bang loader pageerror: ${error.message}`));
+  await bigBangPage.addInitScript(() => {
+    window.__bigBangPhaseHistory = [];
+    window.__bigBangLongTasks = [];
+    document.addEventListener('bigbang:phase', (event) => {
+      window.__bigBangPhaseHistory.push({ ...event.detail });
+    });
+    try {
+      new PerformanceObserver((list) => {
+        window.__bigBangLongTasks.push(...list.getEntries().map((entry) => entry.duration));
+      }).observe({ type: 'longtask', buffered: true });
+    } catch (_error) {
+      // Long Task timing is an optional Chromium capability; phase/deadline
+      // assertions still protect the interaction when it is unavailable.
+    }
+  });
 
   for (const pathName of [
     '/',
@@ -356,7 +470,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
 
   await bigBangPage.goto(BASE_URL + '/work.html', { waitUntil: 'domcontentloaded' });
   await bigBangPage.locator('[data-big-bang-loader]').waitFor({ state: 'attached', timeout: 3000 });
-  await bigBangPage.waitForFunction(() => window.BigBangLoader?.snapshot().phase === 'structure', null, { timeout: 3000 });
+  await bigBangPage.waitForFunction(() => window.__bigBangPhaseHistory?.some((entry) => entry.phase === 'structure'), null, { timeout: 3000 });
   const bigBangImpact = await bigBangPage.evaluate(() => {
     const canvas = document.querySelector('[data-big-bang-matter]');
     const skip = document.querySelector('[data-big-bang-skip]');
@@ -368,6 +482,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       context: snapshot?.context,
       activation: snapshot?.activation,
       fullSequenceMs: snapshot?.fullSequenceMs,
+      maxSequenceMs: snapshot?.maxSequenceMs,
       landmarkCount: snapshot?.landmarkCount,
       landmarkDomCount: document.querySelectorAll('[data-big-bang-landmark]').length,
       linkCount: Number(canvas?.dataset.linkCount || 0),
@@ -378,18 +493,21 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       originSelector: snapshot?.origin?.selector,
       particleCount: snapshot?.particleCount,
       phase: snapshot?.phase,
+      phaseHistory: window.__bigBangPhaseHistory?.map((entry) => entry.phase) || [],
       rootState: document.documentElement.dataset.bigBang,
       skipVisible: Boolean(skip && skip.getBoundingClientRect().width > 0 && getComputedStyle(skip).opacity !== '0'),
       sessionValue: window.sessionStorage.getItem('ac.bigBangPortfolioPlayed.v1'),
       urlSearch: window.location.search,
+      bodyOpacity: Number(getComputedStyle(document.body).opacity),
     };
   });
   await assert(
     bigBangImpact.loaderCount === 1
       && bigBangImpact.canvasCount === 1
-      && bigBangImpact.particleCount === 96
+      && bigBangImpact.particleCount === 48
       && bigBangImpact.activation === 'portfolio-session'
-      && bigBangImpact.fullSequenceMs === 820
+      && bigBangImpact.fullSequenceMs === 640
+      && bigBangImpact.maxSequenceMs === 900
       && bigBangImpact.context === 'work'
       && bigBangImpact.originSelector !== 'viewport-fallback'
       && bigBangImpact.landmarkCount >= 7
@@ -397,17 +515,19 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && bigBangImpact.lockCount === bigBangImpact.landmarkCount
       && bigBangImpact.matterCount === bigBangImpact.landmarkCount
       && bigBangImpact.linkCount === bigBangImpact.landmarkCount
-      && bigBangImpact.loaderDomNodes < 90
+      && bigBangImpact.loaderDomNodes < 75
       && bigBangImpact.bodyTransform === 'none'
       && bigBangImpact.bodyFilter === 'none'
       && bigBangImpact.rootState === 'running'
       && bigBangImpact.skipVisible
       && bigBangImpact.sessionValue === null
-      && bigBangImpact.urlSearch === '',
+      && bigBangImpact.urlSearch === ''
+      && bigBangImpact.bodyOpacity >= 0.99
+      && ['singularity', 'ignition', 'expansion', 'structure'].every((phase) => bigBangImpact.phaseHistory.includes(phase)),
     `Portfolio Big Bang structure phase is incomplete: ${JSON.stringify(bigBangImpact)}`
   );
 
-  await bigBangPage.waitForFunction(() => window.BigBangLoader?.snapshot().phase === 'reveal', null, { timeout: 5000 });
+  await bigBangPage.waitForFunction(() => window.__bigBangPhaseHistory?.some((entry) => entry.phase === 'reveal'), null, { timeout: 2000 });
   const handoffAlignment = await bigBangPage.evaluate(() => {
     const landmarkByIndex = new Map(
       [...document.querySelectorAll('[data-big-bang-landmark-index]')]
@@ -444,6 +564,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   ), null, { timeout: 5000 });
   const bigBangComplete = await bigBangPage.evaluate((sessionKey) => ({
     bodyOpacity: getComputedStyle(document.body).opacity,
+    longTasks: window.__bigBangLongTasks || [],
+    phaseHistory: window.__bigBangPhaseHistory?.map((entry) => entry.phase) || [],
     sessionValue: window.sessionStorage.getItem(sessionKey),
     snapshot: window.BigBangLoader.snapshot(),
   }), BIG_BANG_SESSION_KEY);
@@ -451,7 +573,12 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     bigBangComplete.sessionValue === '1'
       && bigBangComplete.snapshot.rootState === 'complete'
       && bigBangComplete.snapshot.revealElapsedMs >= bigBangComplete.snapshot.fullSequenceMs - 15
+      && bigBangComplete.snapshot.revealElapsedMs <= bigBangComplete.snapshot.maxSequenceMs
       && Number.isFinite(bigBangComplete.snapshot.readyDelayMs)
+      && ['singularity', 'ignition', 'expansion', 'structure', 'reveal', 'complete']
+        .every((phase) => bigBangComplete.phaseHistory.includes(phase))
+      && Math.max(0, ...bigBangComplete.longTasks) < 250
+      && bigBangComplete.longTasks.reduce((total, duration) => total + duration, 0) < 500
       && Number(bigBangComplete.bodyOpacity) >= 0.99,
     `Portfolio Big Bang did not complete and record the session: ${JSON.stringify(bigBangComplete)}`
   );
@@ -483,49 +610,51 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     integratedBigBangPage.waitForURL('**/work.html', { timeout: 5000, waitUntil: 'domcontentloaded' }),
     integratedBigBangPage.locator('#site-nav a[href="/work.html"]').click(),
   ]);
-  await seekUniverseTransition(integratedBigBangPage, 0.34);
-  const integratedBigBang = await integratedBigBangPage.evaluate((sessionKey) => {
+  await seekUniverseReveal(integratedBigBangPage, 0.2);
+  const integratedBigBang = await integratedBigBangPage.evaluate(({ sessionKey, reveal }) => {
     const root = document.documentElement;
-    const visualStyle = getComputedStyle(root, '::view-transition-new(universe-target-visual)');
-    const visualMatrix = visualStyle.transform === 'none' ? new DOMMatrix() : new DOMMatrix(visualStyle.transform);
     const supernova = document.querySelector('[data-universe-work-supernova]');
     return {
-      copyOpacity: Number(getComputedStyle(root, '::view-transition-new(root)').opacity),
+      // eslint-disable-next-line no-eval
+      reveal: (0, eval)(reveal),
       loaderApi: Boolean(window.BigBangLoader),
       loaderCount: document.querySelectorAll('[data-big-bang-loader]').length,
       perspectiveDuration: Number(window.UniversePerspective?.snapshot().lastTravel?.duration),
       rootState: root.dataset.bigBang || 'inactive',
-      searchDuration: Number(document.getAnimations({ subtree: true })
-        .find((candidate) => candidate.animationName === 'universe-search-sky')
-        ?.effect?.getComputedTiming().duration),
       sessionValue: window.sessionStorage.getItem(sessionKey),
-      supernovaAnimation: getComputedStyle(root, '::view-transition-new(universe-work-supernova)').animationName,
       supernovaBackground: supernova ? getComputedStyle(supernova).backgroundImage : null,
-      supernovaName: supernova ? getComputedStyle(supernova).viewTransitionName : null,
-      visualAnimation: visualStyle.animationName,
-      visualOpacity: Number(visualStyle.opacity),
-      visualTravel: Math.hypot(visualMatrix.m41, visualMatrix.m42, visualMatrix.m43),
+      visualIsHeroArt: document.querySelector('.work-hero__art')?.hasAttribute('data-universe-target-visual') || false,
     };
-  }, BIG_BANG_SESSION_KEY);
+  }, { sessionKey: BIG_BANG_SESSION_KEY, reveal: readUniverseReveal });
+  // The remnant leads the reveal out of the detonation; the heading copy
+  // follows one line at a time while the cover is still lifting.
   await assert(
-    integratedBigBang.perspectiveDuration > 0
-      && integratedBigBang.perspectiveDuration <= 1800
-      && integratedBigBang.searchDuration > 0
-      && integratedBigBang.searchDuration <= 1800
+    integratedBigBang.perspectiveDuration >= 660
+      && integratedBigBang.perspectiveDuration <= 780
       && integratedBigBang.loaderCount === 0
       && !integratedBigBang.loaderApi
       && integratedBigBang.rootState === 'inactive'
       && integratedBigBang.sessionValue === '1'
-      && integratedBigBang.visualAnimation === 'universe-work-visual-genesis'
-      && integratedBigBang.visualOpacity >= 0.75
-      && integratedBigBang.visualTravel > 18
-      && integratedBigBang.supernovaAnimation === 'universe-work-supernova-acquire'
+      && integratedBigBang.visualIsHeroArt
+      && integratedBigBang.reveal.visualCount === 1
+      && integratedBigBang.reveal.visual.animationName === 'universe-work-visual-genesis'
+      && integratedBigBang.reveal.visual.opacity >= 0.75
+      && integratedBigBang.reveal.visual.scale > 0.12
+      && integratedBigBang.reveal.visual.scale < 1
+      && integratedBigBang.reveal.supernova.animationName === 'universe-work-supernova-acquire'
+      && integratedBigBang.reveal.supernova.opacity > 0.4
       && integratedBigBang.supernovaBackground.includes('repeating-conic-gradient')
-      && integratedBigBang.supernovaName === 'universe-work-supernova'
-      && integratedBigBang.copyOpacity <= 0.02,
+      && integratedBigBang.reveal.copyCount >= 3
+      && integratedBigBang.reveal.firstCopy.animationName === 'universe-copy-resolve'
+      && integratedBigBang.reveal.firstCopy.opacity < integratedBigBang.reveal.visual.opacity
+      && integratedBigBang.reveal.lastCopy.opacity <= integratedBigBang.reveal.firstCopy.opacity
+      && integratedBigBang.reveal.veil.opacity > 0.1
+      && integratedBigBang.reveal.veil.opacity < 0.95
+      && integratedBigBang.reveal.header.opacity === 1
+      && integratedBigBang.reveal.header.zIndex > integratedBigBang.reveal.fieldZIndex,
     `Sky navigation to Work does not integrate the Big Bang with target acquisition: ${JSON.stringify(integratedBigBang)}`
   );
-  await resumeUniverseTransition(integratedBigBangPage);
+  await resumeUniverseReveal(integratedBigBangPage);
   await integratedBigBangPage.waitForFunction(
     () => window.UniversePerspective?.snapshot().ready === 'ready',
     null,
@@ -536,8 +665,12 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     perspective: window.UniversePerspective?.snapshot(),
     sessionValue: window.sessionStorage.getItem(sessionKey),
     supernovaOpacity: getComputedStyle(document.querySelector('[data-universe-work-supernova]')).opacity,
+    marked: document.querySelectorAll('[data-universe-target-visual], [data-universe-copy]').length,
+    fieldVisibility: getComputedStyle(document.querySelector('[data-universe-depth-field]')).visibility,
     transitionAnimations: document.getAnimations({ subtree: true })
-      .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition')).length,
+      .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition')
+        || /^universe-/.test(animation.animationName || '')
+        || animation.effect?.target?.closest?.('[data-universe-depth-field]')).length,
   }), BIG_BANG_SESSION_KEY);
   await assert(
     integratedBigBangSettled.loaderCount === 0
@@ -545,6 +678,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && integratedBigBangSettled.perspective?.pendingCleanup === 0
       && integratedBigBangSettled.perspective?.activeTransition === false
       && integratedBigBangSettled.supernovaOpacity === '0'
+      && integratedBigBangSettled.marked === 0
+      && integratedBigBangSettled.fieldVisibility === 'hidden'
       && integratedBigBangSettled.transitionAnimations === 0,
     `Integrated Work Big Bang leaves loader or compositor work behind: ${JSON.stringify(integratedBigBangSettled)}`
   );
@@ -554,32 +689,22 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   const mobileBigBangPage = await mobileBigBangContext.newPage();
   mobileBigBangPage.on('pageerror', (error) => failures.push(`Mobile Big Bang loader pageerror: ${error.message}`));
   await mobileBigBangPage.goto(BASE_URL + '/work.html', { waitUntil: 'domcontentloaded' });
-  await mobileBigBangPage.locator('[data-big-bang-loader]').waitFor({ state: 'attached', timeout: 3000 });
-  await mobileBigBangPage.waitForFunction(() => window.BigBangLoader?.snapshot().phase === 'structure', null, { timeout: 3000 });
-  const mobileBigBang = await mobileBigBangPage.evaluate(() => {
-    const canvas = document.querySelector('[data-big-bang-matter]');
-    return {
-      loaderDomNodes: document.querySelectorAll('[data-big-bang-loader] *').length,
-      particleCount: Number(canvas?.dataset.particleCount || 0),
-      snapshot: window.BigBangLoader?.snapshot(),
-    };
-  });
-  await assert(
-    mobileBigBang.particleCount === 64
-      && mobileBigBang.loaderDomNodes < 75
-      && mobileBigBang.snapshot?.context === 'work'
-      && mobileBigBang.snapshot?.activation === 'portfolio-session',
-    `Mobile Big Bang renderer is incomplete or too DOM-heavy: ${JSON.stringify(mobileBigBang)}`
-  );
-  await mobileBigBangPage.waitForFunction(() => window.BigBangLoader?.snapshot().phase === 'complete', null, { timeout: 5000 });
-  const mobileBigBangComplete = await mobileBigBangPage.evaluate((sessionKey) => ({
+  const mobileBigBang = await mobileBigBangPage.evaluate((sessionKey) => ({
+    bodyOpacity: Number(getComputedStyle(document.body).opacity),
+    loaderApi: Boolean(window.BigBangLoader),
+    loaderCount: document.querySelectorAll('[data-big-bang-loader]').length,
+    rootState: document.documentElement.dataset.bigBang || 'inactive',
+    runtimeScriptCount: document.querySelectorAll('script[data-big-bang-runtime]').length,
     sessionValue: window.sessionStorage.getItem(sessionKey),
-    snapshot: window.BigBangLoader.snapshot(),
   }), BIG_BANG_SESSION_KEY);
   await assert(
-    mobileBigBangComplete.sessionValue === '1'
-      && mobileBigBangComplete.snapshot.revealElapsedMs >= mobileBigBangComplete.snapshot.fullSequenceMs - 15,
-    `Mobile Big Bang did not complete in a fresh session: ${JSON.stringify(mobileBigBangComplete)}`
+    mobileBigBang.loaderCount === 0
+      && mobileBigBang.runtimeScriptCount === 0
+      && !mobileBigBang.loaderApi
+      && mobileBigBang.rootState === 'inactive'
+      && mobileBigBang.sessionValue === null
+      && mobileBigBang.bodyOpacity >= 0.99,
+    `Mobile visitors still pay for the desktop-only Big Bang runtime: ${JSON.stringify(mobileBigBang)}`
   );
   await mobileBigBangContext.close();
 
@@ -652,8 +777,24 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       const headerNav = document.querySelector('#site-nav');
       const routeMap = document.querySelector('[data-universe-route-map]');
       const routeMapBounds = routeMap?.getBoundingClientRect();
+      const normalizeLabel = (value) => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const visibleLabelControls = [
+        document.querySelector('[data-orbit-reset]'),
+        ...document.querySelectorAll('[data-orbit-object], [data-field-map] button'),
+      ].filter(Boolean);
       return {
         headerLinks: headerNav?.querySelectorAll(':scope > a').length || 0,
+        labelContentMatches: visibleLabelControls.every((control) => {
+          const visibleLabel = control.matches('[data-orbit-reset]')
+            ? 'reset orbit'
+            : control.querySelector('strong')?.textContent;
+          const accessibleLabel = control.getAttribute('aria-label') || control.textContent;
+          return normalizeLabel(accessibleLabel).includes(normalizeLabel(visibleLabel));
+        }),
+        navigationLabels: [
+          document.querySelector('#site-nav')?.getAttribute('aria-label'),
+          document.querySelector('#site-nav-mobile')?.getAttribute('aria-label'),
+        ],
         headerTelescopeArtifacts: document.querySelectorAll(
           '#site-nav [data-telescope-target], #site-nav-mobile [data-telescope-target], .universe-telescope-nav__instrument'
         ).length,
@@ -681,8 +822,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       };
     });
     await assert(
-      desktopPerspective.headerLinks === 5
+      desktopPerspective.headerLinks === 6
         && desktopPerspective.headerTelescopeArtifacts === 0
+        && JSON.stringify(desktopPerspective.navigationLabels) === JSON.stringify(['Primary navigation', 'Mobile navigation'])
+        && (!isSpatialHome || desktopPerspective.labelContentMatches)
         && desktopPerspective.perspective?.model === 'observer-camera-3d'
         && desktopPerspective.perspective?.ready === 'ready'
         && desktopPerspective.perspective?.depthPlanes === 3
@@ -772,11 +915,36 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     await mobilePage.waitForTimeout(200);
     await assert(mobResp && mobResp.status() >= 200 && mobResp.status() < 400, `Mobile route ${route.path} failed`);
     const mobilePerspective = await mobilePage.evaluate(() => {
+      const header = document.querySelector('#site-topbar');
+      const headerInner = document.querySelector('#site-topbar > div');
       const headerNav = document.querySelector('#site-nav-mobile');
+      const visibleHeaderLinks = [...(headerNav?.querySelectorAll(':scope > a') || [])]
+        .filter((link) => getComputedStyle(link).display !== 'none' && link.getClientRects().length > 0);
+      const headerStatus = document.querySelector('#site-topbar > div > :last-child:not(nav)');
+      const headerBounds = header?.getBoundingClientRect();
+      const headerInnerBounds = headerInner?.getBoundingClientRect();
+      const headerNavBounds = headerNav?.getBoundingClientRect();
+      const activeHeaderLinkBounds = visibleHeaderLinks
+        .find((link) => link.matches('[aria-current="page"]'))?.getBoundingClientRect();
       const routeMap = document.querySelector('[data-universe-route-map]');
       const routeMapBounds = routeMap?.getBoundingClientRect();
       return {
-        headerLinks: headerNav?.querySelectorAll(':scope > a').length || 0,
+        headerHeight: headerBounds?.height || 0,
+        headerInnerHeight: headerInnerBounds?.height || 0,
+        headerLinks: visibleHeaderLinks.length,
+        headerLinkTargets: visibleHeaderLinks.map((link) => {
+          const bounds = link.getBoundingClientRect();
+          return { height: bounds.height, width: bounds.width };
+        }),
+        headerNavHeight: headerNavBounds?.height || 0,
+        activeHeaderLinkVisible: !activeHeaderLinkBounds || (
+          activeHeaderLinkBounds.left >= headerNavBounds.left - 1
+            && activeHeaderLinkBounds.right <= headerNavBounds.right + 1
+        ),
+        headerStatus: headerStatus?.textContent?.trim() || '',
+        headerSearchHref: headerStatus?.querySelector('[data-site-search-link]')?.getAttribute('href') || '',
+        headerSearchSlots: document.querySelectorAll('#site-topbar [data-site-search-slot]').length,
+        floatingSiteTools: document.querySelectorAll('.site-tools, [data-site-tools-capabilities]').length,
         headerTelescopeArtifacts: document.querySelectorAll(
           '#site-nav [data-telescope-target], #site-nav-mobile [data-telescope-target], .universe-telescope-nav__instrument'
         ).length,
@@ -793,6 +961,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
         routeMapMounts: routeMap?.querySelectorAll('.universe-route-map__mount').length || 0,
         routeMapParent: routeMap?.parentElement?.tagName,
         routeMapPosition: routeMap ? getComputedStyle(routeMap).position : null,
+        routeMapVisible: Boolean(routeMap?.getClientRects().length) && getComputedStyle(routeMap).display !== 'none',
         routeMapScopes: routeMap?.querySelectorAll('.universe-route-map__telescope').length || 0,
         routeMapTargets: routeMap?.querySelectorAll('a[data-map-id]').length || 0,
         routeMapWidth: routeMapBounds?.width || 0,
@@ -800,6 +969,15 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     });
     await assert(
       mobilePerspective.headerLinks === 5
+        && mobilePerspective.activeHeaderLinkVisible
+        && Math.abs(mobilePerspective.headerHeight - 113) <= 0.5
+        && Math.abs(mobilePerspective.headerInnerHeight - 52) <= 0.5
+        && Math.abs(mobilePerspective.headerNavHeight - 60) <= 0.5
+        && mobilePerspective.headerLinkTargets.every(({ height, width }) => height >= 44 && width >= 44)
+        && mobilePerspective.headerStatus === '[search /]'
+        && mobilePerspective.headerSearchHref === '/search.html'
+        && mobilePerspective.headerSearchSlots === 1
+        && mobilePerspective.floatingSiteTools === 0
         && mobilePerspective.headerTelescopeArtifacts === 0
         && mobilePerspective.routeMapInViewport
         && (isSpatialHome
@@ -812,11 +990,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
             && mobilePerspective.routeMapPosition === 'fixed'
             && mobilePerspective.routeMapScopes === 1
             && mobilePerspective.routeMapTargets === 7
-            && mobilePerspective.routeMapWidth >= 43
-            && mobilePerspective.routeMapWidth <= 45
-            && mobilePerspective.routeMapHeight >= 43
-            && mobilePerspective.routeMapHeight <= 45),
-      `${route.path}: mobile field-of-view navigation contract failed: ${JSON.stringify(mobilePerspective)}`
+            && !mobilePerspective.routeMapVisible
+            && mobilePerspective.routeMapWidth === 0
+            && mobilePerspective.routeMapHeight === 0),
+      `${route.path}: mobile header and field-of-view navigation contract failed: ${JSON.stringify(mobilePerspective)}`
     );
     const mobilePortfolioLabels = await mobilePage.locator(
       '#site-nav-mobile a[href="/work.html"], #site-footer a[href="/work.html"]'
@@ -829,7 +1006,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     const routeMobileChromeFontSizes = await mobilePage.evaluate(() => {
       const selectors = {
         brand: '#site-topbar > div > a:first-child',
-        status: '#site-topbar > div > div:last-child',
+        status: '#site-topbar > div > :last-child:not(nav)',
         navigation: '#site-nav-mobile'
       };
       return Object.fromEntries(
@@ -840,8 +1017,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       );
     });
     await assert(
-      await mobilePage.locator('#site-topbar > div > div:last-child').isVisible(),
-      `${route.path}: mobile status indicator is hidden`
+      await mobilePage.locator('#site-topbar [data-site-search-slot]').isVisible(),
+      `${route.path}: mobile header Search is hidden`
     );
     await assert(
       Object.values(routeMobileChromeFontSizes).every(Boolean),
@@ -882,8 +1059,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   const readOrbitCoordinates = (targetPage) => targetPage.evaluate(() => (
     [...document.querySelectorAll('[data-orbit-object]')].map((element) => ({
       key: element.dataset.orbitObject,
-      x: Number.parseFloat(getComputedStyle(element).getPropertyValue('--x')),
-      y: Number.parseFloat(getComputedStyle(element).getPropertyValue('--y')),
+      x: Number.parseFloat(getComputedStyle(element).translate.split(/\s+/)[0]),
+      y: Number.parseFloat(getComputedStyle(element).translate.split(/\s+/)[1]),
     }))
   ));
 
@@ -935,6 +1112,26 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     await waitForBigBangComplete(spatialPage);
     await spatialPage.evaluate(() => document.fonts?.ready);
 
+    const deferredProjectLogos = await spatialPage.evaluate(() => {
+      const logos = [...document.querySelectorAll('[data-facet-detail="projects"] .project-app-logo img')];
+      const requested = performance.getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .filter((url) => /\/assets\/images\/work\/ic_[^/]+\.(?:png|svg|webp)(?:\?|$)/.test(url));
+      return {
+        deferredSources: logos.filter((image) => image.hasAttribute('data-src')).length,
+        eagerSources: logos.filter((image) => image.hasAttribute('src')).length,
+        logoCount: logos.length,
+        requested,
+      };
+    });
+    await assert(
+      deferredProjectLogos.logoCount === 12
+        && deferredProjectLogos.deferredSources === 12
+        && deferredProjectLogos.eagerSources === 0
+        && deferredProjectLogos.requested.length === 0,
+      `Homepage eagerly loads hidden project logos at ${viewport.width}x${viewport.height}: ${JSON.stringify(deferredProjectLogos)}`
+    );
+
     const overview = await spatialPage.evaluate(() => {
       const rect = (element) => {
         const bounds = element.getBoundingClientRect();
@@ -963,7 +1160,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
           'width:0',
           'height:0',
           'pointer-events:none',
-          `transform:translate3d(${node.style.getPropertyValue('--x')},${node.style.getPropertyValue('--y')},0)`,
+          `translate:${node.style.translate}`,
         ].join(';');
         plane.append(marker);
         const markerBounds = marker.getBoundingClientRect();
@@ -984,8 +1181,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
         const radiusX = percentage('--tw', plane.clientWidth) / 2;
         const radiusY = percentage('--th', plane.clientHeight) / 2;
         const tilt = Number.parseFloat(style.getPropertyValue('--tr')) * Math.PI / 180;
-        const deltaX = Number.parseFloat(node.style.getPropertyValue('--x')) - centerX;
-        const deltaY = Number.parseFloat(node.style.getPropertyValue('--y')) - centerY;
+        const deltaX = Number.parseFloat(node.style.translate.split(/\s+/)[0]) - centerX;
+        const deltaY = Number.parseFloat(node.style.translate.split(/\s+/)[1]) - centerY;
         const localX = deltaX * Math.cos(tilt) + deltaY * Math.sin(tilt);
         const localY = -deltaX * Math.sin(tilt) + deltaY * Math.cos(tilt);
         const normalizedRadius = Math.hypot(localX / radiusX, localY / radiusY);
@@ -1006,8 +1203,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       const focusPoint = { x: planeSize.clientWidth * .04, y: planeSize.clientHeight * .02 };
       const orbitPoints = nodes.map((node) => ({
         key: node.dataset.orbitObject,
-        x: Number.parseFloat(node.style.getPropertyValue('--x')),
-        y: Number.parseFloat(node.style.getPropertyValue('--y')),
+        x: Number.parseFloat(node.style.translate.split(/\s+/)[0]),
+        y: Number.parseFloat(node.style.translate.split(/\s+/)[1]),
       }));
       const projectsPoint = orbitPoints.find(({ key }) => key === 'projects');
       const radialDistance = (point) => Math.hypot(point.x - focusPoint.x, point.y - focusPoint.y);
@@ -1379,10 +1576,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       const trackWidth = Number.parseFloat(trackStyle?.width);
       const trackHeight = Number.parseFloat(trackStyle?.height);
       const point = {
-        x: Number.parseFloat(getComputedStyle(node).getPropertyValue('--x')),
-        y: Number.parseFloat(getComputedStyle(node).getPropertyValue('--y')),
+        x: Number.parseFloat(getComputedStyle(node).translate.split(/\s+/)[0]),
+        y: Number.parseFloat(getComputedStyle(node).translate.split(/\s+/)[1]),
       };
-      const tailAngle = Number.parseFloat(getComputedStyle(node).getPropertyValue('--tail-angle'));
+      const tailAngle = Number.parseFloat(node.dataset.tailAngle);
       const expectedTailAngle = Math.atan2(point.y - plane.clientHeight * .02, point.x - plane.clientWidth * .04) * 180 / Math.PI;
       const tailAngleError = Math.abs(((tailAngle - expectedTailAngle + 540) % 360) - 180);
       const glitters = Array.from(node?.querySelectorAll('.comet-wake b') || []);
@@ -1450,13 +1647,13 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       const node = document.querySelector(`[data-orbit-object="${key}"]`);
       const focusX = plane.clientWidth * .04;
       const focusY = plane.clientHeight * .02;
-      const x = Number.parseFloat(getComputedStyle(node).getPropertyValue('--x'));
-      const y = Number.parseFloat(getComputedStyle(node).getPropertyValue('--y'));
+      const x = Number.parseFloat(getComputedStyle(node).translate.split(/\s+/)[0]);
+      const y = Number.parseFloat(getComputedStyle(node).translate.split(/\s+/)[1]);
       return Math.hypot(x - focusX, y - focusY);
     }, flingTarget.key);
     const apoWake = await flingNode.evaluate((node) => ({
-      proximity: Number.parseFloat(getComputedStyle(node).getPropertyValue('--solar-proximity')),
-      scale: Number.parseFloat(getComputedStyle(node).getPropertyValue('--wake-scale')),
+      proximity: Number.parseFloat(node.dataset.solarProximity),
+      scale: Number.parseFloat(node.dataset.wakeScale),
     }));
     await flingPage.waitForFunction(({ key, threshold }) => {
       const plane = document.querySelector('[data-orbit-plane]');
@@ -1464,13 +1661,13 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       if (!plane || !node) return false;
       const focusX = plane.clientWidth * .04;
       const focusY = plane.clientHeight * .02;
-      const x = Number.parseFloat(getComputedStyle(node).getPropertyValue('--x'));
-      const y = Number.parseFloat(getComputedStyle(node).getPropertyValue('--y'));
+      const x = Number.parseFloat(getComputedStyle(node).translate.split(/\s+/)[0]);
+      const y = Number.parseFloat(getComputedStyle(node).translate.split(/\s+/)[1]);
       return Math.hypot(x - focusX, y - focusY) <= threshold;
     }, { key: flingTarget.key, threshold: apoRadius * .58 }, { timeout: 30000, polling: 100 });
     const inboundWake = await flingNode.evaluate((node) => ({
-      proximity: Number.parseFloat(getComputedStyle(node).getPropertyValue('--solar-proximity')),
-      scale: Number.parseFloat(getComputedStyle(node).getPropertyValue('--wake-scale')),
+      proximity: Number.parseFloat(node.dataset.solarProximity),
+      scale: Number.parseFloat(node.dataset.wakeScale),
     }));
     const inboundBefore = await readOrbitCoordinates(flingPage);
     await flingPage.waitForTimeout(420);
@@ -1923,6 +2120,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       backgrounds,
       belowTopbar: hero.top >= topbar.bottom && stage.top >= topbar.bottom,
       branches: document.querySelectorAll('[data-band-trigger]').length,
+      visibleBranches: [...document.querySelectorAll('[data-band-trigger]')]
+        .filter((branch) => !branch.hidden && branch.getClientRects().length > 0).length,
+      visibleNodes: [...document.querySelectorAll('[data-node-id]')]
+        .filter((node) => !node.hidden && node.getClientRects().length > 0).length,
       canvas: {
         backingHeight: canvas.height,
         backingWidth: canvas.width,
@@ -1948,8 +2149,22 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
         && stage.top >= opening.top - 1 && stage.bottom <= opening.bottom + 1,
       namedBranches: [...document.querySelectorAll('[data-band-trigger]')]
         .every((button) => Boolean(button.getAttribute('aria-label') || button.textContent.trim())),
+      branchLabelsContainVisibleText: [...document.querySelectorAll('[data-band-trigger]')]
+        .every((button) => {
+          const name = (button.getAttribute('aria-label') || button.textContent)
+            .replace(/\s+/g, ' ').trim().toLowerCase();
+          return [...button.querySelectorAll('.stellar-tree__branch-dataset, strong, .stellar-tree__branch-count')]
+            .every((label) => name.includes(label.textContent.trim().toLowerCase()));
+        }),
       namedNodes: [...document.querySelectorAll('[data-node-id]')]
         .every((button) => Boolean(button.getAttribute('aria-label') || button.textContent.trim())),
+      profileHeading: document.querySelector('#profile-map > h2')?.textContent.trim() || '',
+      rootLabel: [...document.querySelectorAll('.stellar-tree__root > *')]
+        .map((part) => part.textContent.trim()).join(' '),
+      semanticGroups: {
+        bandsRole: document.querySelector('[data-stellar-bands]')?.getAttribute('role'),
+        trees: document.querySelectorAll('[role="tree"], [role="treeitem"]').length,
+      },
       nodes: nodeIds.length,
       oldControls: document.querySelectorAll('[data-stellar-mode], [data-stellar-receipts-toggle], [data-tree-rotate-axis], button[data-tree-zoom]').length,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -1985,6 +2200,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   });
   await assert(
     desktopSpectrum.branches === 8
+      && desktopSpectrum.visibleBranches === 8
+      && desktopSpectrum.visibleNodes === 0
       && desktopSpectrum.nodes === 31
       && desktopSpectrum.uniqueNodes === 31
       && desktopSpectrum.rows === 31
@@ -2017,7 +2234,12 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && !desktopSpectrum.sourceOpen
       && desktopSpectrum.sourceInStage
       && desktopSpectrum.namedBranches
+      && desktopSpectrum.branchLabelsContainVisibleText
       && desktopSpectrum.namedNodes
+      && desktopSpectrum.profileHeading === 'Andrew Concepcion profile nebula'
+      && desktopSpectrum.rootLabel === 'AC sources'
+      && desktopSpectrum.semanticGroups.bandsRole === 'group'
+      && desktopSpectrum.semanticGroups.trees === 0
       && desktopSpectrum.toolbar.contained
       && desktopSpectrum.toolbar.lowerRight
       && desktopSpectrum.toolbar.vertical
@@ -2209,35 +2431,51 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   await page.waitForFunction(() => (
     document.querySelector('[data-stellar-spectrum]')?.dataset.treeMotion === 'idle-rotation'
   ), undefined, { timeout: 3000 });
-  const tweenedIdleNodeId = await page.evaluate(() => {
-    const nodes = [...document.querySelectorAll('[data-node-id]')];
-    const visible = nodes.find((node) => {
-      const bounds = node.getBoundingClientRect();
+  const tweenedIdleBranchId = await page.evaluate(() => {
+    const branches = [...document.querySelectorAll('[data-band-trigger]')];
+    const visible = branches.find((branch) => {
+      const bounds = branch.getBoundingClientRect();
       return bounds.right > 0 && bounds.left < innerWidth && bounds.bottom > 0 && bounds.top < innerHeight;
     });
-    return (visible || nodes[0])?.dataset.nodeId;
+    return (visible || branches[0])?.dataset.bandTrigger;
   });
   const tweenedIdlePositions = [];
   for (let index = 0; index < 10; index += 1) {
-    tweenedIdlePositions.push(await page.evaluate((nodeId) => {
-      const node = document.querySelector(`[data-node-id="${nodeId}"]`);
-      const bounds = node.getBoundingClientRect();
-      const style = getComputedStyle(node);
+    tweenedIdlePositions.push(await page.evaluate((bandId) => {
+      const branch = document.querySelector(`[data-band-trigger="${bandId}"]`);
+      const bounds = branch.getBoundingClientRect();
+      const style = getComputedStyle(branch);
+      const canvas = document.querySelector('.stellar-tree__canvas');
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      const step = Math.max(4, Math.floor(pixels.length / 8192 / 4) * 4);
+      let canvasSignature = 2166136261;
+      for (let offset = 0; offset < pixels.length; offset += step) {
+        canvasSignature ^= pixels[offset];
+        canvasSignature = Math.imul(canvasSignature, 16777619);
+        canvasSignature ^= pixels[offset + 1];
+        canvasSignature = Math.imul(canvasSignature, 16777619);
+        canvasSignature ^= pixels[offset + 2];
+        canvasSignature = Math.imul(canvasSignature, 16777619);
+        canvasSignature ^= pixels[offset + 3];
+        canvasSignature = Math.imul(canvasSignature, 16777619);
+      }
       return {
         canvasFrame: document.querySelector('[data-stellar-spectrum]')?.dataset.treeCanvasFrame,
         canvasPixels: Number(document.querySelector('[data-stellar-spectrum]')?.dataset.treeCanvasPixels),
+        canvasSignature: canvasSignature >>> 0,
         position: `${bounds.x.toFixed(3)}:${bounds.y.toFixed(3)}`,
         properties: style.transitionProperty,
       };
-    }, tweenedIdleNodeId));
+    }, tweenedIdleBranchId));
     await page.waitForTimeout(20);
   }
   await assert(
-    new Set(tweenedIdlePositions.map(({ position }) => position)).size >= 5
+    new Set(tweenedIdlePositions.map(({ position }) => position)).size === 1
       && new Set(tweenedIdlePositions.map(({ canvasFrame }) => canvasFrame)).size >= 3
+      && new Set(tweenedIdlePositions.map(({ canvasSignature }) => canvasSignature)).size >= 5
       && tweenedIdlePositions.every(({ canvasPixels }) => canvasPixels > 0 && canvasPixels <= 1050000)
       && tweenedIdlePositions.every(({ properties }) => properties.includes('left') && properties.includes('top')),
-    `About high-zoom idle motion is not interpolated: ${JSON.stringify(tweenedIdlePositions)}`
+    `About high-zoom nebula motion or stable controls regressed: ${JSON.stringify(tweenedIdlePositions)}`
   );
   await zoomRange.fill('145');
   await page.waitForFunction(() => (
@@ -2383,7 +2621,29 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   await surfacesBand.click();
   await assert((await page.locator('[data-band-id="engineering:surfaces"] [data-node-id]').count()) === 4,
     'Engineering surfaces branch does not expose its four exact signals');
-  const compactBandPopup = await page.evaluate(() => {
+  const desktopConstellationFocus = await page.evaluate(() => {
+    const branches = [...document.querySelectorAll('[data-band-trigger]')];
+    const nodes = [...document.querySelectorAll('[data-node-id]')];
+    const path = document.querySelector('.stellar-tree__constellation-path');
+    return {
+      activeSignals: nodes.filter((node) => !node.hidden && node.dataset.treeSignalState === 'active').length,
+      hiddenSignals: nodes.filter((node) => node.hidden).length,
+      visibleBranches: branches.filter((branch) => !branch.hidden).length,
+      pathStrokeWidth: Number.parseFloat(getComputedStyle(path).strokeWidth),
+    };
+  });
+  await assert(
+    desktopConstellationFocus.activeSignals === 4
+      && desktopConstellationFocus.hiddenSignals === 27
+      && desktopConstellationFocus.visibleBranches === 1
+      && desktopConstellationFocus.pathStrokeWidth <= 1,
+    `Desktop About focus lost its restrained single-constellation hierarchy: ${JSON.stringify(desktopConstellationFocus)}`
+  );
+  await assert(await page.locator('[data-stellar-readout]').isHidden(),
+    'Selecting an About branch should reveal its constellation without opening evidence.');
+  const androidNode = page.locator('[data-band-id="engineering:surfaces"] [data-node-id="android"]');
+  await androidNode.click();
+  const compactNodePopup = await page.evaluate(() => {
     const popup = document.querySelector('[data-stellar-readout]');
     return {
       emptyPersonalContext: Boolean(popup.querySelector('[data-source-context="personal"]')),
@@ -2394,16 +2654,16 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     };
   });
   await assert(
-    JSON.stringify(compactBandPopup.tabLabels) === JSON.stringify([
+    JSON.stringify(compactNodePopup.tabLabels) === JSON.stringify([
       'Career history, 2 items',
-      'Projects, 6 items',
-      'Writing, 2 items',
+      'Projects, 3 items',
+      'Relationships, 6 items',
     ])
-      && compactBandPopup.selectedTabs[0] === 'Career history, 2 items'
-      && compactBandPopup.visiblePanels[0] === 'career'
-      && !compactBandPopup.emptyPersonalContext
-      && compactBandPopup.scrollHeight < 520,
-    `About branch evidence is not compactly tabbed: ${JSON.stringify(compactBandPopup)}`
+      && compactNodePopup.selectedTabs[0] === 'Career history, 2 items'
+      && compactNodePopup.visiblePanels[0] === 'career'
+      && !compactNodePopup.emptyPersonalContext
+      && compactNodePopup.scrollHeight < 520,
+    `About node evidence is not compactly tabbed: ${JSON.stringify(compactNodePopup)}`
   );
   await page.locator('[data-stellar-readout] [role="tab"]').first().press('ArrowRight');
   const keyboardSelectedSourceTab = await page.evaluate(() => ({
@@ -2414,13 +2674,11 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       .map((panel) => panel.dataset.sourceContext),
   }));
   await assert(
-    keyboardSelectedSourceTab.activeLabel === 'Projects, 6 items'
-      && keyboardSelectedSourceTab.selectedLabel === 'Projects, 6 items'
+    keyboardSelectedSourceTab.activeLabel === 'Projects, 3 items'
+      && keyboardSelectedSourceTab.selectedLabel === 'Projects, 3 items'
       && keyboardSelectedSourceTab.visiblePanels[0] === 'projects',
     `About evidence tabs do not follow keyboard selection: ${JSON.stringify(keyboardSelectedSourceTab)}`
   );
-  const androidNode = page.locator('[data-band-id="engineering:surfaces"] [data-node-id="android"]');
-  await androidNode.click();
   const selectedAndroid = await page.evaluate(() => {
     const url = new URL(location.href);
     const popup = document.querySelector('[data-stellar-readout]');
@@ -2439,7 +2697,16 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
         .map((link) => link.getAttribute('href')).sort(),
       hash: url.hash,
       hidden: popup.hidden,
+      horizontalCues: [...popup.querySelectorAll('.stellar-spectrum__horizontal-cue')].map((cue) => ({
+        end: cue.parentElement.dataset.railEnd,
+        opacity: Number.parseFloat(getComputedStyle(cue).opacity),
+        overflow: cue.parentElement.dataset.railOverflow,
+      })),
       modal: popup.getAttribute('aria-modal'),
+      metaRole: popup.querySelector('.stellar-spectrum__readout-meta')?.getAttribute('role'),
+      metaTabIndex: popup.querySelector('.stellar-spectrum__readout-meta')?.tabIndex,
+      mutedOpacities: [...document.querySelectorAll('.is-stellar-muted')]
+        .map((element) => Number.parseFloat(getComputedStyle(element).opacity)),
       node: url.searchParams.get('node'),
       placement: popup.dataset.placement,
       primaryRows: document.querySelectorAll('.profile-map-evidence tbody tr.is-stellar-primary').length,
@@ -2459,6 +2726,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && !selectedAndroid.hidden
       && selectedAndroid.role === 'dialog'
       && selectedAndroid.modal === 'false'
+      && selectedAndroid.metaRole === 'group'
+      && selectedAndroid.metaTabIndex === 0
+      && selectedAndroid.mutedOpacities.length > 0
+      && selectedAndroid.mutedOpacities.every((opacity) => opacity === 1)
       && selectedAndroid.primaryRows === 1
       && selectedAndroid.relatedCareer > 0
       && selectedAndroid.relatedStack > 0
@@ -2488,22 +2759,41 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   );
   await page.keyboard.press('Escape');
   const dismissedAndroid = await page.evaluate(() => ({
+    activeBand: document.activeElement?.dataset?.bandTrigger,
     activeNode: document.activeElement?.dataset?.nodeId,
     band: new URL(location.href).searchParams.get('band'),
     hidden: document.querySelector('[data-stellar-readout]').hidden,
     node: new URL(location.href).searchParams.get('node'),
   }));
   await assert(
-    dismissedAndroid.activeNode === 'android'
-      && dismissedAndroid.band === null
+    dismissedAndroid.activeBand === undefined
+      && dismissedAndroid.activeNode === 'android'
+      && dismissedAndroid.band === 'engineering:surfaces'
       && dismissedAndroid.node === null
       && dismissedAndroid.hidden,
     `Escape does not close and restore focus from the About popup: ${JSON.stringify(dismissedAndroid)}`
   );
+  await page.keyboard.press('Escape');
+  const restoredAboutOverview = await page.evaluate(() => ({
+    activeBand: document.activeElement?.dataset?.bandTrigger,
+    band: new URL(location.href).searchParams.get('band'),
+    node: new URL(location.href).searchParams.get('node'),
+    visibleBranches: [...document.querySelectorAll('[data-band-trigger]')]
+      .filter((branch) => branch.getClientRects().length > 0).length,
+    visibleNodes: [...document.querySelectorAll('[data-node-id]')]
+      .filter((node) => node.getClientRects().length > 0).length,
+  }));
+  await assert(
+    restoredAboutOverview.activeBand === 'engineering:surfaces'
+      && restoredAboutOverview.band === null
+      && restoredAboutOverview.node === null
+      && restoredAboutOverview.visibleBranches === 8
+      && restoredAboutOverview.visibleNodes === 0,
+    `Second Escape does not restore the About overview: ${JSON.stringify(restoredAboutOverview)}`
+  );
 
   await mobilePage.goto(BASE_URL + '/about.html', { waitUntil: 'domcontentloaded' });
   await mobilePage.waitForSelector('.stellar-spectrum--enhanced', { timeout: 15000 });
-  await expandUniverseRouteMap(mobilePage);
   const mobileSpectrum = await mobilePage.evaluate(() => {
     const hero = document.querySelector('#present-origin').getBoundingClientRect();
     const stage = document.querySelector('#stellar-spectrum-panel').getBoundingClientRect();
@@ -2518,16 +2808,12 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     const lock = document.querySelector('[data-tree-interaction-toggle]');
     const sourcePanel = document.querySelector('#profile-map-evidence');
     const routeMap = document.querySelector('[data-universe-route-map]');
-    const routeMapBounds = routeMap.getBoundingClientRect();
-    const routeMapLinks = [...routeMap.querySelectorAll('a')].map((link) => link.getBoundingClientRect());
-    const routeMapParts = [...routeMap.querySelectorAll(
-      '.universe-route-map__toggle, .universe-route-map__readout, .universe-route-map__sky, .universe-route-map__sightline, .universe-route-map__telescope, .universe-route-map__mount, a'
-    )].map((part) => part.getBoundingClientRect());
-    const routeMapBackdrop = getComputedStyle(routeMap, '::before');
-    const routeMapMount = routeMap.querySelector('.universe-route-map__mount');
-    const routeMapMountBounds = routeMapMount.getBoundingClientRect();
-    const routeMapLeg = getComputedStyle(routeMapMount, '::before');
-    const targetCenters = routeMapLinks.map((link) => link.left + (link.width / 2));
+    const mobileNavigationLinks = [...document.querySelectorAll('#site-nav-mobile > a')]
+      .filter((link) => getComputedStyle(link).display !== 'none' && link.getClientRects().length)
+      .map((link) => {
+        const bounds = link.getBoundingClientRect();
+        return { height: bounds.height, label: link.textContent.trim(), left: bounds.left, right: bounds.right };
+      });
     const lockIcon = lock.querySelector('.stellar-tree__lock-icon--closed').getBoundingClientRect();
     const resetIcon = document.querySelector('.stellar-tree__reset > [aria-hidden="true"]').getBoundingClientRect();
     const themeIcon = document.querySelector('.about-theme-toggle > [aria-hidden="true"]').getBoundingClientRect();
@@ -2547,32 +2833,15 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       resetIconSize: Math.min(resetIcon.width, resetIcon.height),
       themeIconSize: Math.min(themeIcon.width, themeIcon.height),
       pointerEvents: getComputedStyle(document.querySelector('.stellar-tree__canvas')).pointerEvents,
-      routeMapBottomGap: innerHeight - routeMapBounds.bottom,
-      routeMapContentsContained: routeMapParts.every((part) => (
-        part.left >= routeMapBounds.left - 1
-          && part.right <= routeMapBounds.right + 1
-          && part.top >= routeMapBounds.top - 1
-          && part.bottom <= routeMapBounds.bottom + 1
-      )),
-      routeMapBackdropVisible: routeMapBackdrop.display !== 'none'
-        && routeMapBackdrop.backgroundColor !== 'rgba(0, 0, 0, 0)',
-      routeMapHeight: routeMapBounds.height,
-      routeMapExpanded: routeMap.dataset.mapExpanded,
-      routeMapLegContained: routeMapMountBounds.top
-        + Number.parseFloat(routeMapLeg.top)
-        + Number.parseFloat(routeMapLeg.height) <= routeMapBounds.bottom + 1,
-      routeMapMountLeftmost: routeMapMountBounds.left + (routeMapMountBounds.width / 2) < Math.min(...targetCenters),
-      routeMapMode: routeMap.dataset.universeRouteMapMode,
-      routeMapParent: routeMap.parentElement?.tagName,
-      routeMapPosition: getComputedStyle(routeMap).position,
-      routeMapProductionHref: routeMap.querySelector('[data-map-id="projects"]')?.getAttribute('href'),
-      routeMapProductionLabel: routeMap.querySelector('[data-map-id="projects"] strong')?.textContent?.trim(),
-      routeMapWidth: routeMapBounds.width,
-      routeMapVerticalSpread: Math.max(...routeMapLinks.map((link) => link.top))
-        - Math.min(...routeMapLinks.map((link) => link.top)),
+      routeMapVisible: Boolean(routeMap?.getClientRects().length) && getComputedStyle(routeMap).display !== 'none',
+      mobileNavigationLinks,
       touchAction: getComputedStyle(document.querySelector('.stellar-tree__canvas')).touchAction,
       nodes: document.querySelectorAll('[data-node-id]').length,
-      visibleNodeLabels: nodeLabels.filter((label) => getComputedStyle(label).display !== 'none').length,
+      visibleNodeLabels: nodeLabels.filter((label) => label.getClientRects().length > 0).length,
+      visibleNodes: [...document.querySelectorAll('[data-node-id]')]
+        .filter((node) => !node.hidden && node.getClientRects().length > 0).length,
+      visibleBranches: [...document.querySelectorAll('[data-band-trigger]')]
+        .filter((branch) => branch.getClientRects().length > 0).length,
       rootBottomMargin: stage.bottom - rootMarker.bottom,
       scrollWidth: document.documentElement.scrollWidth,
       sourcePanelDisplay: getComputedStyle(sourcePanel).display,
@@ -2591,7 +2860,9 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && mobileSpectrum.minimumControlHeight >= 44
       && mobileSpectrum.branches === 8
       && mobileSpectrum.nodes === 31
-      && mobileSpectrum.visibleNodeLabels === mobileSpectrum.nodes
+      && mobileSpectrum.visibleBranches === mobileSpectrum.branches
+      && mobileSpectrum.visibleNodes === 0
+      && mobileSpectrum.visibleNodeLabels === 0
       && mobileSpectrum.stacked
       && mobileSpectrum.canvasCoversScene
       && mobileSpectrum.syntheticCloudCount === 0
@@ -2609,25 +2880,67 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && mobileSpectrum.themeIconSize >= 20
       && mobileSpectrum.pointerEvents === 'none'
       && mobileSpectrum.touchAction === 'pan-y'
-      && mobileSpectrum.routeMapMode === 'floating'
-      && mobileSpectrum.routeMapParent === 'BODY'
-      && mobileSpectrum.routeMapPosition === 'fixed'
-      && mobileSpectrum.routeMapExpanded === 'true'
-      && mobileSpectrum.routeMapContentsContained
-      && mobileSpectrum.routeMapBackdropVisible
-      && mobileSpectrum.routeMapWidth <= 290
-      && mobileSpectrum.routeMapHeight <= 126
-      && mobileSpectrum.routeMapBottomGap >= 10
-      && mobileSpectrum.routeMapBottomGap <= 14
-      && mobileSpectrum.routeMapLegContained
-      && mobileSpectrum.routeMapMountLeftmost
-      && mobileSpectrum.routeMapProductionHref === '/work.html#production-work'
-      && mobileSpectrum.routeMapProductionLabel === 'Production'
-      && mobileSpectrum.routeMapVerticalSpread > 45
+      && !mobileSpectrum.routeMapVisible
+      && JSON.stringify(mobileSpectrum.mobileNavigationLinks.map(({ label }) => label))
+        === JSON.stringify(['[portfolio]', '[logs]', '[about]', '[résumé]', '[contact]'])
+      && mobileSpectrum.mobileNavigationLinks.every(({ height, left, right }) => (
+        height >= 44 && left >= -1 && right <= mobileSpectrum.clientWidth + 1
+      ))
       && mobileSpectrum.sourcePanelOpen === 'false'
       && mobileSpectrum.sourcePanelDisplay === 'none',
     `Mobile About nebula containment/targets failed: ${JSON.stringify(mobileSpectrum)}`
   );
+
+  const responsiveAboutContext = await browser.newContext({ viewport: { width: 360, height: 800 } });
+  const responsiveAboutPage = await responsiveAboutContext.newPage();
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+  ]) {
+    await responsiveAboutPage.setViewportSize(viewport);
+    await responsiveAboutPage.goto(BASE_URL + '/about.html', { waitUntil: 'domcontentloaded' });
+    await responsiveAboutPage.waitForSelector('.stellar-spectrum--enhanced', { timeout: 15000 });
+    await responsiveAboutPage.locator('[data-tree-zoom-range]').fill('260');
+    await responsiveAboutPage.waitForTimeout(420);
+    await responsiveAboutPage.locator('[data-tree-projection="top"]').click();
+    await responsiveAboutPage.waitForTimeout(120);
+    const responsiveControlBounds = await responsiveAboutPage.evaluate(() => {
+      const hero = document.querySelector('#present-origin').getBoundingClientRect();
+      const stage = document.querySelector('#stellar-spectrum-panel').getBoundingClientRect();
+      const controlsLayer = document.querySelector('.stellar-tree__controls-layer').getBoundingClientRect();
+      const controls = [...document.querySelectorAll(
+        '[data-band-trigger], [data-node-id], .stellar-tree__root, .stellar-tree__toolbar button, [data-tree-zoom-range]'
+      )].filter((control) => !control.hidden && getComputedStyle(control).display !== 'none');
+      return {
+        controls: controls.length,
+        controlsBounded: controls.every((control) => {
+          const bounds = control.getBoundingClientRect();
+          return bounds.left >= stage.left - 1
+            && bounds.right <= stage.right + 1
+            && bounds.top >= stage.top - 1
+            && bounds.bottom <= stage.bottom + 1
+            && bounds.top >= hero.bottom - 1;
+        }),
+        controlsLayerBounded: controlsLayer.left >= stage.left - 1
+          && controlsLayer.right <= stage.right + 1
+          && controlsLayer.top >= stage.top - 1
+          && controlsLayer.bottom <= stage.bottom + 1,
+        rootWidth: document.documentElement.scrollWidth,
+        stacked: stage.top >= hero.bottom - 1,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    await assert(
+      responsiveControlBounds.controls >= 6
+        && responsiveControlBounds.controlsBounded
+        && responsiveControlBounds.controlsLayerBounded
+        && responsiveControlBounds.stacked
+        && responsiveControlBounds.rootWidth <= responsiveControlBounds.viewportWidth + 1,
+      `About controls overlap prose or escape the stage at ${viewport.width}x${viewport.height}: ${JSON.stringify(responsiveControlBounds)}`
+    );
+  }
+  await responsiveAboutContext.close();
 
   const clippedMapContext = await browser.newContext({ viewport: { width: 728, height: 410 } });
   const clippedMapPage = await clippedMapContext.newPage();
@@ -2686,25 +2999,6 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   );
   await clippedMapContext.close();
 
-  await mobilePage.locator('[data-universe-map-toggle]').click();
-  await mobilePage.waitForFunction(() => (
-    document.querySelector('[data-universe-route-map]')?.dataset.mapExpanded === 'false'
-  ));
-  const minimizedMobileMap = await mobilePage.evaluate(() => {
-    const map = document.querySelector('[data-universe-route-map]');
-    return {
-      expanded: map.dataset.mapExpanded,
-      fieldHidden: map.querySelector('[data-universe-map-field]').getAttribute('aria-hidden'),
-      toggleExpanded: map.querySelector('[data-universe-map-toggle]').getAttribute('aria-expanded'),
-    };
-  });
-  await assert(
-    minimizedMobileMap.expanded === 'false'
-      && minimizedMobileMap.fieldHidden === 'true'
-      && minimizedMobileMap.toggleExpanded === 'false',
-    `The floating sky map does not minimize cleanly: ${JSON.stringify(minimizedMobileMap)}`
-  );
-
   await mobilePage.locator('button[data-tree-projection="front"]').click();
   const mobileLockedFrontBefore = await mobilePage.locator('[data-node-id="android"]').evaluate((element) => ({
     left: parseFloat(element.style.left),
@@ -2728,9 +3022,31 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       ) > 0.02,
     `Mobile lock or Front selection disables idle animation: ${JSON.stringify({ mobileLockedFrontBefore, mobileLockedFrontAfter })}`
   );
-  // The authored idle rotation intentionally keeps every node moving. Force the
-  // pointer click so Playwright does not wait forever for a stable bounding box.
-  await mobilePage.locator('[data-node-id="android"]').click({ force: true });
+  // Overview collision reduction may hide individual signals until their real
+  // branch is selected. Selecting Surfaces must reveal Android and keep it
+  // normally hit-testable beside the open branch readout.
+  await mobilePage.locator('[data-band-trigger="engineering:surfaces"]').click();
+  await mobilePage.locator('[data-node-id="android"]').waitFor({ state: 'visible' });
+  const mobileConstellationFocus = await mobilePage.evaluate(() => {
+    const branches = [...document.querySelectorAll('[data-band-trigger]')];
+    const nodes = [...document.querySelectorAll('[data-node-id]')];
+    const visibleBranches = branches.filter((branch) => !branch.hidden);
+    const visibleNodes = nodes.filter((node) => !node.hidden);
+    return {
+      hiddenBranches: branches.filter((branch) => branch.hidden).length,
+      tabbableControls: [...visibleBranches, ...visibleNodes].filter((control) => control.tabIndex >= 0).length,
+      visibleBranches: visibleBranches.length,
+      visibleNodes: visibleNodes.length,
+    };
+  });
+  await assert(
+    mobileConstellationFocus.visibleBranches === 1
+      && mobileConstellationFocus.hiddenBranches === 7
+      && mobileConstellationFocus.visibleNodes === 4
+      && mobileConstellationFocus.tabbableControls === 5,
+    `Mobile About focus exposes ambient branch clutter or hidden tab stops: ${JSON.stringify(mobileConstellationFocus)}`
+  );
+  await mobilePage.locator('[data-node-id="android"]').click();
   const mobilePopup = await mobilePage.evaluate(() => {
     const popup = document.querySelector('[data-stellar-readout]');
     const url = new URL(location.href);
@@ -2758,6 +3074,11 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       closeHeight: close.height,
       closeWidth: close.width,
       hidden: popup.hidden,
+      horizontalCues: [...popup.querySelectorAll('.stellar-spectrum__horizontal-cue')].map((cue) => ({
+        end: cue.parentElement.dataset.railEnd,
+        opacity: Number.parseFloat(getComputedStyle(cue).opacity),
+        overflow: cue.parentElement.dataset.railOverflow,
+      })),
       left: bounds.left,
       minimumSourceLinkHeight: Math.min(...visibleSourceLinks.map((link) => link.getBoundingClientRect().height)),
       minimumSourceTabHeight: Math.min(...sourceTabs.map((tab) => tab.getBoundingClientRect().height)),
@@ -2783,6 +3104,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && mobilePopup.closeWidth >= 44
       && mobilePopup.minimumSourceLinkHeight >= 43.5
       && mobilePopup.minimumSourceTabHeight >= 43.5
+      && mobilePopup.horizontalCues.some((cue) => cue.overflow === 'true' && cue.end === 'false' && cue.opacity > 0.9)
       && mobilePopup.position === 'absolute'
       && mobilePopup.overflowY === 'auto'
       && Boolean(mobilePopup.placement)
@@ -2790,6 +3112,22 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && mobilePopup.targetDistance < 80
       && mobilePopup.sourceLinkTopmost,
     `Mobile About popup is clipped or has a small close target: ${JSON.stringify(mobilePopup)}`
+  );
+  await mobilePage.locator('.stellar-spectrum__readout-meta, .stellar-spectrum__source-tabs').evaluateAll((rails) => {
+    rails.forEach((rail) => rail.scrollTo({ left: rail.scrollWidth, behavior: 'instant' }));
+  });
+  await mobilePage.waitForTimeout(180);
+  const finishedHorizontalCues = await mobilePage.locator('.stellar-spectrum__horizontal-cue').evaluateAll((cues) => (
+    cues.map((cue) => ({
+      end: cue.parentElement.dataset.railEnd,
+      opacity: Number.parseFloat(getComputedStyle(cue).opacity),
+      overflow: cue.parentElement.dataset.railOverflow,
+    }))
+  ));
+  await assert(
+    finishedHorizontalCues.filter((cue) => cue.overflow === 'true')
+      .every((cue) => cue.end === 'true' && cue.opacity < 0.05),
+    `Mobile About horizontal cues do not clear at the end of their rails: ${JSON.stringify(finishedHorizontalCues)}`
   );
   await mobilePage.locator('.stellar-tree__popup-close').click();
 
@@ -2816,25 +3154,21 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     };
   });
   const lockedScrollPoint = await touchAboutPage.evaluate(() => {
-    const stage = document.querySelector('#stellar-spectrum-panel').getBoundingClientRect();
-    for (let y = Math.max(80, stage.top + 80); y < Math.min(innerHeight - 80, stage.bottom - 80); y += 40) {
+    const stageElement = document.querySelector('#stellar-spectrum-panel');
+    const stage = stageElement.getBoundingClientRect();
+    const headerBottom = document.querySelector('#site-topbar')?.getBoundingClientRect().bottom || 0;
+    for (let y = Math.max(80, headerBottom + 20, stage.top + 80); y < Math.min(innerHeight - 80, stage.bottom - 80); y += 40) {
       for (let x = Math.max(40, stage.left + 40); x < Math.min(innerWidth - 70, stage.right - 70); x += 40) {
         const target = document.elementFromPoint(x, y);
-        if (target && !target.closest('button, a, input, summary')) return { x, y };
+        if (target && stageElement.contains(target) && !target.closest('button, a, input, summary')) return { x, y };
       }
     }
     return null;
   });
   await assert(Boolean(lockedScrollPoint), 'Locked mobile About has no pass-through scroll surface');
-  const cdp = await touchAboutContext.newCDPSession(touchAboutPage);
   if (lockedScrollPoint) {
-    const start = { id: 1, x: lockedScrollPoint.x, y: lockedScrollPoint.y };
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ ...start, y: Math.max(40, start.y - 180) }],
-    });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touchAboutPage.mouse.move(lockedScrollPoint.x, lockedScrollPoint.y);
+    await touchAboutPage.mouse.wheel(0, 180);
   }
   await touchAboutPage.waitForTimeout(220);
   const lockedScrollAfter = await touchAboutPage.evaluate(() => ({
@@ -2846,14 +3180,16 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && lockedTouchSurface.lockPressed === 'true'
       && lockedTouchSurface.pointerEvents === 'none'
       && lockedTouchSurface.touchAction === 'pan-y'
-      // Headless Linux may commit only one scroll frame for this synthetic
-      // touch gesture; any positive movement proves the locked canvas yields
-      // the gesture to page scrolling while the rotation check guards intent.
+      // Chromium's synthetic touch-scroll CDP gesture is a no-op on some
+      // headless Linux runners. The wheel gesture proves the hit-tested
+      // surface yields scrolling, while the mobile computed styles verify
+      // that the same surface delegates touch panning to the page.
       && lockedScrollAfter.scrollY > lockedTouchSurface.scrollY
       && lockedScrollAfter.rotated === '',
     `Locked mobile nebula prevents page scrolling or rotates anyway: ${JSON.stringify({ lockedTouchSurface, lockedScrollAfter })}`
   );
 
+  const cdp = await touchAboutContext.newCDPSession(touchAboutPage);
   await touchAboutPage.locator('.stellar-tree__root').click();
   const mobileSourceScrollPoint = await touchAboutPage.evaluate(() => {
     const body = document.querySelector('#profile-map-evidence .profile-map-evidence__body');
@@ -3058,6 +3394,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     `Reduced-motion About moves while idle: ${JSON.stringify({ reducedAboutBefore, reducedAboutAfter })}`
   );
   await reducedAboutPage.locator('[data-tree-zoom-range]').fill('130');
+  await reducedAboutPage.locator('[data-band-trigger="engineering:surfaces"]').click();
   await reducedAboutPage.locator('[data-node-id="android"]').click();
   await assert(
     (await readAboutCamera(reducedAboutPage)).zoom === 1.3
@@ -3133,6 +3470,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       depthPlaneFilters: [...document.querySelectorAll('[data-universe-depth-plane]')]
         .map((plane) => getComputedStyle(plane).filter),
       targetCueCount: document.querySelectorAll('[data-universe-target-cue]').length,
+      veilCount: document.querySelectorAll('[data-universe-veil]').length,
+      veilOpacity: getComputedStyle(document.querySelector('[data-universe-veil]')).opacity,
+      depthFieldVisibility: getComputedStyle(document.querySelector('[data-universe-depth-field]')).visibility,
+      speculationRules: document.querySelectorAll('script[type="speculationrules"][data-universe-speculation]').length,
       scopeAngle: routeMap.style.getPropertyValue('--scope-angle'),
       barrelLength: Number.parseFloat(getComputedStyle(routeMap.querySelector('.universe-route-map__telescope')).width),
       sightlineLength: Number.parseFloat(routeMap.style.getPropertyValue('--sightline-length')),
@@ -3146,8 +3487,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     };
   });
   await assert(
-    workPerspective.headerChildren === 5
-      && workPerspective.headerLabels.join('|') === '[dashboard]|[portfolio]|[logs]|[about]|[contact]'
+    workPerspective.headerChildren === 6
+      && workPerspective.headerLabels.join('|') === '[dashboard]|[portfolio]|[logs]|[about]|[résumé]|[contact]'
       && workPerspective.headerTelescopeArtifacts === 0
       && workPerspective.headerViewTransitionName === 'universe-site-header'
       && workPerspective.perspective?.current === 'work'
@@ -3162,9 +3503,17 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && workPerspective.routeMap?.target === 'work'
       && workPerspective.routeMap?.targetCount === 7
       && workPerspective.depthFieldCount === 1
-      && workPerspective.depthPlaneNames.join('|') === 'universe-depth-far|universe-depth-middle|universe-depth-near'
+      // The star planes are live compositor layers, never captured snapshots.
+      && workPerspective.depthPlaneNames.length === 3
+      && workPerspective.depthPlaneNames.every((name) => name === 'none')
       && workPerspective.depthPlaneFilters.every((filter) => filter === 'none')
       && workPerspective.targetCueCount === 1
+      && workPerspective.veilCount === 1
+      && workPerspective.veilOpacity === '0'
+      && workPerspective.depthFieldVisibility === 'hidden'
+      && workPerspective.perspective?.transitionModel === 'fade-through'
+      && workPerspective.perspective?.targetVisual === '.work-hero__art'
+      && (workPerspective.perspective?.prefetch !== 'speculation-rules' || workPerspective.speculationRules === 1)
       && Boolean(workPerspective.scopeAngle)
       && workPerspective.barrelLength >= 35
       && workPerspective.barrelLength <= 38
@@ -3218,10 +3567,17 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
         from: document.documentElement.dataset.universePerspectiveFrom,
         fullScreenInstrument: document.querySelectorAll('[data-universe-transit], .universe-transit__aperture').length,
         motion: document.documentElement.dataset.universeMotion,
-        perspectiveDuration: getComputedStyle(document.documentElement).getPropertyValue('--universe-perspective-duration').trim(),
-        targetCueAnimation: getComputedStyle(document.querySelector('[data-universe-target-cue]')).animationName,
-        targetCueOpacity: getComputedStyle(document.querySelector('[data-universe-target-cue]')).opacity,
+        // Travel geometry is scoped to the depth field: an inherited custom
+        // property on the root would restyle the whole page on the click.
+        perspectiveDuration: getComputedStyle(document.querySelector('[data-universe-depth-field]')).getPropertyValue('--universe-perspective-duration').trim(),
+        rootTravelProperties: [...document.documentElement.style].filter((name) => /^--universe-(far|middle|near|focus|slew|target|perspective|depart|surface-from)/.test(name)),
+        depthFieldVisibility: getComputedStyle(document.querySelector('[data-universe-depth-field]')).visibility,
+        veilSurface: getComputedStyle(document.querySelector('[data-universe-veil]')).backgroundColor,
+        pageSurface: getComputedStyle(document.body).backgroundColor,
+        veilTransitionProperty: getComputedStyle(document.querySelector('[data-universe-veil]')).transitionProperty,
+        veilTransitionDuration: Number.parseFloat(getComputedStyle(document.querySelector('[data-universe-veil]')).transitionDuration) * 1000,
         targetCueViewTransitionName: getComputedStyle(document.querySelector('[data-universe-target-cue]')).viewTransitionName,
+        warmed: document.querySelectorAll('link[rel="prefetch"][data-universe-warmed-destination]').length,
         legacyPagePlaneMotion: ['oldX', 'oldY', 'newX', 'newY', 'oldScale', 'newScale']
           .some((key) => Object.hasOwn(snapshot?.lastTravel || {}, key)),
         perspective: snapshot,
@@ -3229,6 +3585,9 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
         to: document.documentElement.dataset.universePerspectiveTo,
       };
       event.preventDefault();
+      // Hand the page back so the staged departure cannot navigate mid-test.
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      result.handedBack = window.UniversePerspective?.snapshot();
       resolve(result);
     }, { once: true });
     anchor.click();
@@ -3261,20 +3620,34 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && Math.abs(canceledDeparture.perspective?.lastTravel?.middleY)
         > Math.abs(canceledDeparture.perspective?.lastTravel?.farY)
       && canceledDeparture.perspective?.lastTravel?.toMagnification === 1.6
-      && canceledDeparture.perspective?.lastTravel?.duration >= 1350
-      && canceledDeparture.perspective?.lastTravel?.duration <= 1750
+      && canceledDeparture.perspective?.lastTravel?.duration >= 660
+      && canceledDeparture.perspective?.lastTravel?.duration <= 780
       && canceledDeparture.perspective?.lastTravel?.searchStart === 0.22
       && canceledDeparture.perspective?.lastTravel?.searchEnd === 0.68
       && canceledDeparture.perspective?.lastTravel?.searchEnd
         - canceledDeparture.perspective?.lastTravel?.searchStart >= 0.4
       && canceledDeparture.perspectiveDuration === `${canceledDeparture.perspective?.lastTravel?.duration}ms`
-      && (canceledDeparture.perspective?.crossDocument
-        ? canceledDeparture.targetCueOpacity === '1'
-          && canceledDeparture.targetCueViewTransitionName === 'universe-target-cue'
-        : canceledDeparture.targetCueAnimation === 'universe-target-acquisition')
+      && canceledDeparture.rootTravelProperties.length === 0
+      && canceledDeparture.depthFieldVisibility === 'visible'
+      // The source page is covered by its own surface in one short opacity fade
+      // that completes before the document changes.
+      && canceledDeparture.veilSurface === canceledDeparture.pageSurface
+      && canceledDeparture.veilTransitionProperty === 'opacity'
+      && canceledDeparture.veilTransitionDuration > 100
+      && canceledDeparture.veilTransitionDuration < canceledDeparture.perspective?.lastTravel?.departure
+      && canceledDeparture.perspective?.lastTravel?.departure >= 160
+      && canceledDeparture.perspective?.lastTravel?.departure <= 240
+      && canceledDeparture.perspective?.lastTravel?.transitionModel === 'fade-through'
+      && Math.abs(canceledDeparture.perspective?.lastTravel?.nearX) <= 12
+      && Math.abs(canceledDeparture.perspective?.lastTravel?.nearY) <= 12
+      && canceledDeparture.targetCueViewTransitionName === 'none'
+      && (canceledDeparture.perspective?.prefetch === 'speculation-rules' || canceledDeparture.warmed === 1)
+      && canceledDeparture.handedBack?.ready === 'ready'
+      && canceledDeparture.handedBack?.motion === null
+      && canceledDeparture.handedBack?.pendingCleanup === 0
       && canceledDeparture.stored?.from === 'work'
       && canceledDeparture.stored?.to === 'about'
-      && canceledDeparture.stored?.version === 7
+      && canceledDeparture.stored?.version === 9
       && !canceledDeparture.legacyPagePlaneMotion
       && canceledDeparture.fullScreenInstrument === 0,
     `Work-to-About departure does not move the observer through a layered 3D field: ${JSON.stringify(canceledDeparture)}`
@@ -3287,57 +3660,86 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     perspectiveTransitionPage.waitForURL('**/about.html', { timeout: 5000, waitUntil: 'domcontentloaded' }),
     perspectiveTransitionPage.locator('.universe-route-map a[data-map-id="about"]').click(),
   ]);
-  await seekUniverseTransition(perspectiveTransitionPage, 0.4);
-  const openSkyAbout = await perspectiveTransitionPage.evaluate(() => {
+  // The destination's first frames are a still cover: the same sky the source
+  // page ended on, with every star plane waiting at its own parallax offset.
+  const coveredAbout = await perspectiveTransitionPage.evaluate(() => {
     const root = document.documentElement;
-    const animation = document.getAnimations({ subtree: true })
-      .find((candidate) => candidate.animationName === 'universe-search-sky');
+    const offset = (name) => {
+      const style = getComputedStyle(root);
+      return Math.hypot(
+        Number.parseFloat(style.getPropertyValue(`--universe-${name}-x`)),
+        Number.parseFloat(style.getPropertyValue(`--universe-${name}-y`))
+      );
+    };
+    return {
+      far: offset('far'),
+      middle: offset('middle'),
+      near: offset('near'),
+      motion: root.dataset.universeMotion || null,
+      phase: root.dataset.universePhase || null,
+      sky: root.dataset.universeSky || null,
+      surfaceFrom: getComputedStyle(root).getPropertyValue('--universe-surface-from').trim(),
+      perspective: window.UniversePerspective?.snapshot(),
+    };
+  });
+  await assert(
+    coveredAbout.motion === 'arrive'
+      && ['cover', 'reveal'].includes(coveredAbout.phase)
+      && coveredAbout.sky === 'twilight'
+      && /^rgb\(250, 249, 244\)$/.test(coveredAbout.surfaceFrom)
+      && coveredAbout.far > 0.5
+      && coveredAbout.middle > coveredAbout.far * 1.6
+      && coveredAbout.near > coveredAbout.middle * 1.5
+      && coveredAbout.near <= 12
+      && coveredAbout.perspective?.ready === 'arriving'
+      && coveredAbout.perspective?.lastTravel?.duration > 0
+      && coveredAbout.perspective?.lastTravel?.duration <= 780,
+    `Work-to-About does not hold the source sky with distinct parallax offsets while the destination loads: ${JSON.stringify(coveredAbout)}`
+  );
+
+  await seekUniverseReveal(perspectiveTransitionPage, 0.2);
+  const openSkyAbout = await perspectiveTransitionPage.evaluate((reveal) => {
     const canvas = document.querySelector('.stellar-tree__canvas');
     const viewport = document.querySelector('.stellar-tree__viewport');
-    const readPseudo = (pseudo) => {
-      const style = getComputedStyle(root, pseudo);
-      const matrix = style.transform === 'none' ? null : new DOMMatrix(style.transform);
-      return {
-        opacity: Number(style.opacity),
-        x: matrix?.m41 || 0,
-        y: matrix?.m42 || 0,
-        z: matrix?.m43 || 0,
-      };
-    };
-    const duration = Number(animation?.effect?.getComputedTiming().duration);
+    const panel = document.querySelector('#stellar-spectrum-panel');
     return {
-      progress: duration > 0 ? Number(animation.currentTime) / duration : -1,
-      oldRoot: readPseudo('::view-transition-old(root)'),
-      newRoot: readPseudo('::view-transition-new(root)'),
-      visual: readPseudo('::view-transition-new(universe-target-visual)'),
-      far: readPseudo('::view-transition-group(universe-depth-far)'),
-      middle: readPseudo('::view-transition-group(universe-depth-middle)'),
-      near: readPseudo('::view-transition-group(universe-depth-near)'),
-      target: readPseudo('::view-transition-group(universe-target-cue)'),
-      sourceVisual: readPseudo('::view-transition-old(universe-source-visual)'),
-      aboutMask: getComputedStyle(root, '::view-transition-new(universe-target-visual)').maskImage,
+      // eslint-disable-next-line no-eval
+      reveal: (0, eval)(reveal),
+      aboutMask: getComputedStyle(panel).maskImage,
       canvasBackingHeight: canvas.height,
       canvasBackingWidth: canvas.width,
       canvasCount: document.querySelectorAll('.stellar-tree__canvas').length,
-      canvasInTargetVisual: document.querySelector('#stellar-spectrum-panel').contains(canvas),
+      canvasInTargetVisual: panel.contains(canvas),
+      panelIsTargetVisual: panel.hasAttribute('data-universe-target-visual'),
       syntheticCloudCount: document.querySelectorAll('[data-stellar-cloud], .stellar-tree__cloud').length,
       viewportBackground: getComputedStyle(viewport).backgroundColor,
       viewportBackgroundImage: getComputedStyle(viewport).backgroundImage,
       perspective: window.UniversePerspective?.snapshot(),
     };
-  });
-  const farTravel = Math.hypot(openSkyAbout.far.x, openSkyAbout.far.y, openSkyAbout.far.z);
-  const middleTravel = Math.hypot(openSkyAbout.middle.x, openSkyAbout.middle.y, openSkyAbout.middle.z);
-  const nearTravel = Math.hypot(openSkyAbout.near.x, openSkyAbout.near.y, openSkyAbout.near.z);
+  }, readUniverseReveal);
+  const farTravel = Math.hypot(openSkyAbout.reveal.far.x, openSkyAbout.reveal.far.y);
+  const middleTravel = Math.hypot(openSkyAbout.reveal.middle.x, openSkyAbout.reveal.middle.y);
+  const nearTravel = Math.hypot(openSkyAbout.reveal.near.x, openSkyAbout.reveal.near.y);
   await assert(
-    Math.abs(openSkyAbout.progress - 0.4) <= 0.01
-      && openSkyAbout.oldRoot.opacity <= 0.02
-      && openSkyAbout.newRoot.opacity <= 0.02
-      && openSkyAbout.visual.opacity >= 0.16
-      && openSkyAbout.visual.opacity <= 0.72
-      && Math.hypot(openSkyAbout.visual.x, openSkyAbout.visual.y, openSkyAbout.visual.z) > 24
-      && openSkyAbout.sourceVisual.opacity < 0.5
-      && Math.hypot(openSkyAbout.sourceVisual.x, openSkyAbout.sourceVisual.y, openSkyAbout.sourceVisual.z) > 1
+    openSkyAbout.reveal.phase === 'reveal'
+      // The cover is lifting; the landmark is ahead of the copy; the header
+      // never left.
+      && openSkyAbout.reveal.veil.opacity > 0.1
+      && openSkyAbout.reveal.veil.opacity < 0.95
+      && openSkyAbout.panelIsTargetVisual
+      && openSkyAbout.reveal.visualCount === 1
+      && openSkyAbout.reveal.visual.animationName === 'universe-visual-resolve'
+      && openSkyAbout.reveal.visual.opacity > 0.3
+      && openSkyAbout.reveal.visual.opacity < 1
+      && openSkyAbout.reveal.visual.shift > 1
+      && openSkyAbout.reveal.visual.shift < 60
+      && openSkyAbout.reveal.visual.scale !== 1
+      && Math.abs(openSkyAbout.reveal.visual.scale - 1) < 0.06
+      && openSkyAbout.reveal.copyCount >= 2
+      && openSkyAbout.reveal.firstCopy.opacity < openSkyAbout.reveal.visual.opacity
+      && openSkyAbout.reveal.header.opacity === 1
+      && openSkyAbout.reveal.header.zIndex > openSkyAbout.reveal.fieldZIndex
+      && openSkyAbout.reveal.header.viewTransitionName === 'universe-site-header'
       && openSkyAbout.aboutMask === 'none'
       && openSkyAbout.canvasBackingHeight > 0
       && openSkyAbout.canvasBackingWidth > 0
@@ -3346,17 +3748,16 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && openSkyAbout.syntheticCloudCount === 0
       && openSkyAbout.viewportBackground === 'rgba(0, 0, 0, 0)'
       && openSkyAbout.viewportBackgroundImage === 'none'
-      && farTravel > 8
+      // Each plane is still gliding home at its own depth rate.
+      && farTravel > 0.5
       && middleTravel > farTravel * 1.6
       && nearTravel > middleTravel * 1.5
-      && openSkyAbout.target.x < -100
-      && openSkyAbout.target.y > 100
+      && openSkyAbout.reveal.target.opacity < 1
       && openSkyAbout.perspective?.lastTravel?.duration > 0
-      && openSkyAbout.perspective?.lastTravel?.duration <= 1750
+      && openSkyAbout.perspective?.lastTravel?.duration <= 780
       && openSkyAbout.perspective?.motion === 'arrive'
-      && openSkyAbout.perspective?.ready === 'arriving'
-      && openSkyAbout.perspective?.activeTransition === true,
-    `Work-to-About does not carry the incoming visual through negative sky with distinct 3D parallax: ${JSON.stringify({
+      && openSkyAbout.perspective?.ready === 'arriving',
+    `Work-to-About does not resolve the incoming visual through the sky with distinct parallax: ${JSON.stringify({
       ...openSkyAbout,
       farTravel,
       middleTravel,
@@ -3364,39 +3765,26 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     })}`
   );
 
-  await seekUniverseTransition(perspectiveTransitionPage, 0.62);
-  const visualFirstAbout = await perspectiveTransitionPage.evaluate(() => {
-    const root = document.documentElement;
-    const animation = document.getAnimations({ subtree: true })
-      .find((candidate) => candidate.animationName === 'universe-search-sky');
-    const duration = Number(animation?.effect?.getComputedTiming().duration);
-    const visualStyle = getComputedStyle(root, '::view-transition-new(universe-target-visual)');
-    const visualMatrix = visualStyle.transform === 'none' ? null : new DOMMatrix(visualStyle.transform);
-    return {
-      enhanced: Boolean(document.querySelector('.stellar-spectrum--enhanced')),
-      progress: duration > 0 ? Number(animation.currentTime) / duration : -1,
-      pageOpacity: Number(getComputedStyle(root, '::view-transition-new(root)').opacity),
-      treeMotion: document.querySelector('[data-stellar-spectrum]')?.dataset.treeMotion || null,
-      visualOpacity: Number(visualStyle.opacity),
-      visualTravel: Math.hypot(
-        visualMatrix?.m41 || 0,
-        visualMatrix?.m42 || 0,
-        visualMatrix?.m43 || 0
-      ),
-    };
-  });
+  await seekUniverseReveal(perspectiveTransitionPage, 0.62);
+  const visualFirstAbout = await perspectiveTransitionPage.evaluate((reveal) => ({
+    enhanced: Boolean(document.querySelector('.stellar-spectrum--enhanced')),
+    // eslint-disable-next-line no-eval
+    reveal: (0, eval)(reveal),
+    treeMotion: document.querySelector('[data-stellar-spectrum]')?.dataset.treeMotion || null,
+  }), readUniverseReveal);
   await assert(
-    Math.abs(visualFirstAbout.progress - 0.62) <= 0.01
-      && visualFirstAbout.enhanced === true
-      && visualFirstAbout.treeMotion === null
-      && visualFirstAbout.visualOpacity >= 0.78
-      && visualFirstAbout.visualTravel
-        < Math.hypot(openSkyAbout.visual.x, openSkyAbout.visual.y, openSkyAbout.visual.z)
-      && visualFirstAbout.pageOpacity <= 0.08
-      && visualFirstAbout.visualOpacity > visualFirstAbout.pageOpacity + 0.2,
-    `About copy appears before its animated target is acquired: ${JSON.stringify(visualFirstAbout)}`
+    visualFirstAbout.enhanced === true
+      // The continuous idle rotation stays off until the route has settled.
+      && visualFirstAbout.treeMotion !== 'idle-rotation'
+      && visualFirstAbout.reveal.visual.opacity >= 0.78
+      && visualFirstAbout.reveal.visual.shift < openSkyAbout.reveal.visual.shift
+      && visualFirstAbout.reveal.veil.opacity <= 0.1
+      && visualFirstAbout.reveal.firstCopy.opacity >= 0.55
+      && visualFirstAbout.reveal.header.opacity === 1
+      && Math.hypot(visualFirstAbout.reveal.near.x, visualFirstAbout.reveal.near.y) < nearTravel,
+    `About reveal stalls under its cover or loses its persistent header: ${JSON.stringify(visualFirstAbout)}`
   );
-  await resumeUniverseTransition(perspectiveTransitionPage);
+  await resumeUniverseReveal(perspectiveTransitionPage);
 
   const arrivedAboutHandle = await perspectiveTransitionPage.waitForFunction(() => {
     const perspective = window.UniversePerspective?.snapshot();
@@ -3407,6 +3795,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       routeMap,
       theme: document.documentElement.dataset.aboutTheme,
       fullScreenInstrument: document.querySelectorAll('[data-universe-transit], .universe-transit__aperture').length,
+      // The landmark is revealed live; it is never lifted into a snapshot.
       visualTransitionName: getComputedStyle(document.querySelector('#stellar-spectrum-panel')).viewTransitionName,
     };
   });
@@ -3427,7 +3816,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && arrivedAbout.routeMap.depth === 4.5
       && arrivedAbout.routeMap.target === 'about'
       && arrivedAbout.theme === 'dark'
-      && arrivedAbout.visualTransitionName === 'universe-target-visual'
+      && arrivedAbout.visualTransitionName === 'none'
       && arrivedAbout.fullScreenInstrument === 0,
     `About does not reacquire focus at its own depth in the shared field: ${JSON.stringify(arrivedAbout)}`
   );
@@ -3439,8 +3828,13 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     enhanced: Boolean(document.querySelector('.stellar-spectrum--enhanced')),
     perspective: window.UniversePerspective?.snapshot(),
     syntheticCloudCount: document.querySelectorAll('[data-stellar-cloud], .stellar-tree__cloud').length,
+    marked: document.querySelectorAll('[data-universe-target-visual], [data-universe-copy]').length,
+    veilOpacity: getComputedStyle(document.querySelector('[data-universe-veil]')).opacity,
+    depthFieldVisibility: getComputedStyle(document.querySelector('[data-universe-depth-field]')).visibility,
     viewTransitionAnimations: document.getAnimations({ subtree: true })
-      .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition'))
+      .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition')
+        || /^universe-/.test(animation.animationName || '')
+        || animation.effect?.target?.closest?.('[data-universe-depth-field]'))
       .map((animation) => ({
         name: animation.animationName,
         pseudo: animation.effect.pseudoElement,
@@ -3455,69 +3849,65 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && settledAbout.perspective?.ready === 'ready'
       && settledAbout.perspective?.activeTransition === false
       && settledAbout.perspective?.pendingCleanup === 0
+      && settledAbout.perspective?.phase === null
+      && settledAbout.marked === 0
+      && settledAbout.veilOpacity === '0'
+      && settledAbout.depthFieldVisibility === 'hidden'
       && settledAbout.viewTransitionAnimations.length === 0,
-    `About reports settled while the browser is still crossfading transition snapshots: ${JSON.stringify(settledAbout)}`
+    `About reports settled while travel layers or animations are still live: ${JSON.stringify(settledAbout)}`
   );
   await Promise.all([
     perspectiveTransitionPage.waitForURL('**/work.html', { timeout: 5000, waitUntil: 'domcontentloaded' }),
     perspectiveTransitionPage.locator('#site-nav a[href="/work.html"]').click(),
   ]);
-  await seekUniverseTransition(perspectiveTransitionPage, 0.4);
-  const reverseSharedNavigation = await perspectiveTransitionPage.evaluate(() => {
+  await seekUniverseReveal(perspectiveTransitionPage, 0.4);
+  const reverseSharedNavigation = await perspectiveTransitionPage.evaluate((reveal) => {
     const routeMap = document.querySelector('[data-universe-route-map]');
     const liveBounds = routeMap.getBoundingClientRect();
-    const groupStyle = getComputedStyle(document.documentElement, '::view-transition-group(universe-shared-navigation)');
-    const groupMatrix = groupStyle.transform === 'none' ? new DOMMatrix() : new DOMMatrix(groupStyle.transform);
     return {
-      groupHeight: Number.parseFloat(groupStyle.height),
-      groupWidth: Number.parseFloat(groupStyle.width),
-      groupX: groupMatrix.m41,
-      groupY: groupMatrix.m42,
-      liveHeight: liveBounds.height,
-      liveWidth: liveBounds.width,
+      // eslint-disable-next-line no-eval
+      reveal: (0, eval)(reveal),
+      bottomGap: innerHeight - liveBounds.bottom,
       liveX: liveBounds.x,
-      liveY: liveBounds.y,
+      mapZIndex: Number(getComputedStyle(routeMap).zIndex),
+      mapOpacity: Number(getComputedStyle(routeMap).opacity),
       mode: routeMap.dataset.universeRouteMapMode || 'floating',
       perspective: window.UniversePerspective?.snapshot(),
-      supernovaAnimation: getComputedStyle(document.documentElement, '::view-transition-new(universe-work-supernova)').animationName,
-      visualAnimation: getComputedStyle(document.documentElement, '::view-transition-new(universe-target-visual)').animationName,
     };
-  });
+  }, readUniverseReveal);
   await assert(
     reverseSharedNavigation.mode === 'floating'
       && reverseSharedNavigation.perspective?.lastTravel?.direction === 'northeast'
       && reverseSharedNavigation.perspective?.lastTravel?.depthDirection === 'nearer'
-      && reverseSharedNavigation.supernovaAnimation === 'universe-work-supernova-acquire'
-      && reverseSharedNavigation.visualAnimation === 'universe-work-visual-genesis'
-      && Math.abs(reverseSharedNavigation.groupX - reverseSharedNavigation.liveX) <= 2
-      && Math.abs(reverseSharedNavigation.groupY - reverseSharedNavigation.liveY) <= 2
-      && Math.abs(reverseSharedNavigation.groupWidth - reverseSharedNavigation.liveWidth) <= 1
-      && Math.abs(reverseSharedNavigation.groupHeight - reverseSharedNavigation.liveHeight) <= 1,
+      && reverseSharedNavigation.reveal.supernova.animationName === 'universe-work-supernova-acquire'
+      && reverseSharedNavigation.reveal.visual.animationName === 'universe-work-visual-genesis'
+      // The sky map is live chrome above the cover: it stays where it can be
+      // clicked for the whole journey.
+      && reverseSharedNavigation.mapZIndex > reverseSharedNavigation.reveal.fieldZIndex
+      && reverseSharedNavigation.mapOpacity === 1
+      && reverseSharedNavigation.liveX >= 11
+      && reverseSharedNavigation.liveX <= 13
+      && reverseSharedNavigation.bottomGap >= 15
+      && reverseSharedNavigation.bottomGap <= 17,
     `The shared map drifts away from its clickable viewport position during reverse travel: ${JSON.stringify(reverseSharedNavigation)}`
   );
-  await resumeUniverseTransition(perspectiveTransitionPage);
+  await resumeUniverseReveal(perspectiveTransitionPage);
   await perspectiveTransitionPage.waitForFunction(() => window.UniversePerspective?.snapshot().ready === 'ready', null, { timeout: 3200 });
   await expandUniverseRouteMap(perspectiveTransitionPage);
   await Promise.all([
     perspectiveTransitionPage.waitForURL('**/blog/', { timeout: 5000, waitUntil: 'domcontentloaded' }),
     perspectiveTransitionPage.locator('.universe-route-map a[data-map-id="threads"]').click(),
   ]);
-  await seekUniverseTransition(perspectiveTransitionPage, 0.4);
-  const arrivedLogs = await perspectiveTransitionPage.evaluate(() => {
-    const root = document.documentElement;
-    const targetStyle = getComputedStyle(root, '::view-transition-new(universe-target-visual)');
-    const sourceStyle = getComputedStyle(root, '::view-transition-old(universe-source-visual)');
-    const targetMatrix = targetStyle.transform === 'none' ? new DOMMatrix() : new DOMMatrix(targetStyle.transform);
-    return {
-      fieldHidden: document.querySelector('#galaxy-field').hidden,
-      perspective: window.UniversePerspective?.snapshot(),
-      sourceAnimation: sourceStyle.animationName,
-      targetAnimation: targetStyle.animationName,
-      targetOpacity: Number(targetStyle.opacity),
-      targetTravel: Math.hypot(targetMatrix.m41, targetMatrix.m42, targetMatrix.m43),
-      visualTransitionName: getComputedStyle(document.querySelector('#galaxy-field')).viewTransitionName,
-    };
-  });
+  await seekUniverseReveal(perspectiveTransitionPage, 0.2);
+  const arrivedLogs = await perspectiveTransitionPage.evaluate((reveal) => ({
+    fieldHidden: document.querySelector('#galaxy-field').hidden,
+    fieldIsTargetVisual: document.querySelector('#galaxy-field').hasAttribute('data-universe-target-visual'),
+    logsTheme: document.documentElement.dataset.logsTheme || null,
+    perspective: window.UniversePerspective?.snapshot(),
+    // eslint-disable-next-line no-eval
+    reveal: (0, eval)(reveal),
+  }), readUniverseReveal);
+  const logsSurface = arrivedLogs.logsTheme === 'light' ? '#faf9f4' : '#020817';
   await assert(
     !arrivedLogs.fieldHidden
       && arrivedLogs.perspective?.current === 'logs'
@@ -3528,18 +3918,22 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && arrivedLogs.perspective?.lastTravel?.cameraX < 0
       && arrivedLogs.perspective?.lastTravel?.cameraY < 0
       && arrivedLogs.perspective?.lastTravel?.cameraZ < 0
-      && arrivedLogs.perspective?.lastTravel?.skyTone === 'light'
+      && arrivedLogs.perspective?.lastTravel?.skyTone === (logsSurface === '#faf9f4' ? 'light' : 'twilight')
       && arrivedLogs.perspective?.lastTravel?.skyFrom === '#faf9f4'
-      && arrivedLogs.perspective?.lastTravel?.skyTo === '#faf9f4'
-      && arrivedLogs.sourceAnimation === 'universe-visual-release'
-      && arrivedLogs.targetAnimation === 'universe-visual-acquire'
-      && arrivedLogs.targetOpacity > 0.1
-      && arrivedLogs.targetOpacity < 0.7
-      && arrivedLogs.targetTravel > 12
-      && arrivedLogs.visualTransitionName === 'universe-target-visual',
-    `Light-to-light routes do not preserve angular and depth travel through the shared sky: ${JSON.stringify(arrivedLogs)}`
+      && arrivedLogs.perspective?.lastTravel?.skyTo === logsSurface
+      && arrivedLogs.fieldIsTargetVisual
+      && arrivedLogs.reveal.visual.animationName === 'universe-visual-resolve'
+      && arrivedLogs.reveal.visual.opacity > 0.1
+      && arrivedLogs.reveal.visual.opacity < 1
+      // Travelling deeper, the landmark grows into place; it never flies in.
+      && arrivedLogs.reveal.visual.scale < 1
+      && arrivedLogs.reveal.visual.shift > 1
+      && arrivedLogs.reveal.visual.shift < 60
+      && arrivedLogs.reveal.veil.opacity > 0.1
+      && arrivedLogs.reveal.veil.opacity < 0.95,
+    `Work-to-Logs does not preserve angular and depth travel through the shared sky: ${JSON.stringify(arrivedLogs)}`
   );
-  await resumeUniverseTransition(perspectiveTransitionPage);
+  await resumeUniverseReveal(perspectiveTransitionPage);
   await perspectiveTransitionPage.waitForFunction(
     () => window.UniversePerspective?.snapshot().ready === 'ready',
     null,
@@ -3605,8 +3999,13 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   const retargetedPerspective = await retargetTransitionPage.evaluate(() => {
     return {
       activeTransitionAnimations: document.getAnimations({ subtree: true })
-        .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition')).length,
+        .filter((animation) => animation.effect?.pseudoElement?.startsWith('::view-transition')
+          || /^universe-/.test(animation.animationName || '')
+          || animation.effect?.target?.closest?.('[data-universe-depth-field]')).length,
+      logsTheme: document.documentElement.dataset.logsTheme || null,
+      marked: document.querySelectorAll('[data-universe-target-visual], [data-universe-copy]').length,
       perspective: window.UniversePerspective?.snapshot(),
+      veilOpacity: getComputedStyle(document.querySelector('[data-universe-veil]')).opacity,
     };
   });
   await assert(
@@ -3617,12 +4016,15 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       && retargetedPerspective.perspective?.lastTravel?.to === 'logs'
       && retargetedPerspective.perspective?.lastTravel?.retargeted === true
       && retargetedPerspective.perspective?.lastTravel?.duration > 0
-      && retargetedPerspective.perspective?.lastTravel?.duration <= 1750
+      && retargetedPerspective.perspective?.lastTravel?.duration <= 780
       && retargetedPerspective.perspective?.lastTravel?.skyFrom === '#020817'
       && retargetedPerspective.perspective?.lastTravel?.skyMiddle === '#020817'
-      && retargetedPerspective.perspective?.lastTravel?.skyTo === '#faf9f4'
+      && retargetedPerspective.perspective?.lastTravel?.skyTo
+        === (retargetedPerspective.logsTheme === 'light' ? '#faf9f4' : '#020817')
       && retargetedPerspective.perspective?.pendingCleanup === 0
       && retargetedPerspective.perspective?.activeTransition === false
+      && retargetedPerspective.marked === 0
+      && retargetedPerspective.veilOpacity === '0'
       && retargetedPerspective.activeTransitionAnimations === 0,
     `In-flight navigation does not immediately retarget and clean up its compositor state: ${JSON.stringify({
       inFlightPerspective,
@@ -3672,7 +4074,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     ['/blog/', 'logs', '#galaxy-field'],
     ['/blog/2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system.html', 'article', '.article-region__hero'],
     ['/contact.html', 'contact', '[data-payload-visual]'],
-    ['/resume.html', 'resume', '.resume-dossier__identity > aside'],
+    ['/resume.html', 'resume', '[data-resume-signature-visual]'],
     ['/signals.html', 'signals', '.signals-hero__telemetry'],
   ];
   for (const [route, destination, selector] of priorityVisualCases) {
@@ -3681,44 +4083,54 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       await page.waitForSelector('.stellar-spectrum--enhanced', { timeout: 15000 });
     }
     const arrivalPriority = await page.evaluate(({ destinationKey, visualSelector }) => {
-      document.documentElement.dataset.universeCrossDocument = 'false';
-      document.documentElement.dataset.universeMotion = 'arrive';
-      document.documentElement.dataset.universePerspectiveTo = destinationKey;
+      const root = document.documentElement;
+      const perspective = window.UniversePerspective?.snapshot();
+      const landmarkSelector = String(perspective?.targetVisual || '').split(',')[0].trim();
       const visual = document.querySelector(visualSelector);
       const canvas = document.querySelector('.stellar-tree__canvas');
       const supernova = document.querySelector('[data-universe-work-supernova]');
       const viewport = document.querySelector('.stellar-tree__viewport');
-      const namedVisuals = [...document.querySelectorAll('main *')]
-        .filter((element) => getComputedStyle(element).viewTransitionName === 'universe-target-visual');
-      return {
+      // Stage the reveal the way the controller does on a real arrival.
+      root.dataset.universeMotion = 'arrive';
+      root.dataset.universePhase = 'reveal';
+      root.dataset.universePerspectiveTo = destinationKey;
+      if (visual) visual.dataset.universeTargetVisual = '';
+      const result = {
         animationName: visual ? getComputedStyle(visual).animationName : null,
         canvasBackingHeight: canvas?.height || 0,
         canvasBackingWidth: canvas?.width || 0,
         canvasCount: document.querySelectorAll('.stellar-tree__canvas').length,
         canvasInVisual: Boolean(canvas && visual?.contains(canvas)),
+        current: perspective?.current,
         hidden: visual?.hidden || false,
+        landmarkSelector,
+        landmarks: landmarkSelector ? document.querySelectorAll(landmarkSelector).length : 0,
         maskImage: visual ? getComputedStyle(visual).maskImage : null,
-        namedVisuals: namedVisuals.length,
         supernovaAnimationName: supernova ? getComputedStyle(supernova).animationName : null,
         supernovaBackground: supernova ? getComputedStyle(supernova).backgroundImage : null,
-        supernovaTargetName: supernova ? getComputedStyle(supernova).viewTransitionName : null,
         syntheticCloudCount: document.querySelectorAll('[data-stellar-cloud], .stellar-tree__cloud').length,
         targetName: visual ? getComputedStyle(visual).viewTransitionName : null,
         viewportBackground: viewport ? getComputedStyle(viewport).backgroundColor : null,
         viewportBackgroundImage: viewport ? getComputedStyle(viewport).backgroundImage : null,
       };
+      delete root.dataset.universeMotion;
+      delete root.dataset.universePhase;
+      delete root.dataset.universePerspectiveTo;
+      if (visual) delete visual.dataset.universeTargetVisual;
+      return result;
     }, { destinationKey: destination, visualSelector: selector });
     await assert(
-      arrivalPriority.targetName === 'universe-target-visual'
-        && arrivalPriority.namedVisuals === 1
+      arrivalPriority.landmarkSelector === selector
+        && arrivalPriority.landmarks === 1
+        // The landmark resolves in place as a live element, not a snapshot.
+        && arrivalPriority.targetName === 'none'
         && arrivalPriority.animationName === (destination === 'work'
           ? 'universe-work-visual-genesis'
-          : 'universe-visual-acquire')
+          : 'universe-visual-resolve')
         && !arrivalPriority.hidden
         && (destination !== 'work' || (
-          arrivalPriority.supernovaAnimationName === 'universe-work-supernova-acquire-live'
+          arrivalPriority.supernovaAnimationName === 'universe-work-supernova-acquire'
             && arrivalPriority.supernovaBackground.includes('repeating-conic-gradient')
-            && arrivalPriority.supernovaTargetName === 'universe-work-supernova'
         ))
         && (!['about', 'profile'].includes(destination) || (
           arrivalPriority.maskImage === 'none'
@@ -3740,8 +4152,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     ['/work.html', '[portfolio]'],
     ['/blog/', '[logs]'],
     ['/about.html', '[about]'],
-    ['/contact.html', '[contact]'],
-    ['/', '[dashboard]']
+    ['/resume.html', '[résumé]'],
+    ['/contact.html', '[contact]']
   ];
 
   for (const [expected, label] of navMap) {
@@ -3753,6 +4165,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       failures.push(`Nav link ${label} expected ${expected} but landed on ${current}`);
     }
   }
+  await page.goto(BASE_URL + '/work.html', { waitUntil: 'domcontentloaded' });
+  await page.locator('#site-topbar > div > a[href="/"]').first().click();
+  await page.waitForFunction(() => location.pathname === '/', null, { timeout: 5000 });
+  await assert(new URL(page.url()).pathname === '/', 'The shared wordmark no longer returns home.');
 
   // Blog list behavior
   await page.goto(BASE_URL + '/blog/', { waitUntil: 'networkidle' });
@@ -3877,7 +4293,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     await assert(filteredCount > 0, 'Category filter returned zero posts unexpectedly');
   }
 
-  const firstTitle = await page.locator('#blog-feed article:not([hidden]) h3').first().textContent();
+  const firstTitle = await page.locator('#blog-feed article:not([hidden]) :is(h3, h4)').first().textContent();
   const searchToken = (firstTitle || '').split(/\s+/).find((word) => word.length > 4) || 'mobile';
   await page.fill('#galaxy-search', searchToken);
   await page.waitForTimeout(540);
@@ -3906,8 +4322,11 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     const mapBounds = map.getBoundingClientRect();
     const tuner = document.querySelector('#galaxy-tuner').getBoundingClientRect();
     const field = document.querySelector('#galaxy-field').getBoundingClientRect();
+    const nodeLabel = document.querySelector('.galaxy-node__label');
     return {
       fieldGap: field.top - tuner.bottom,
+      fieldHeight: field.height,
+      labelFontSize: Number.parseFloat(getComputedStyle(nodeLabel).fontSize),
       mapExpanded: map.dataset.mapExpanded,
       mapHeight: mapBounds.height,
       mapLeft: mapBounds.left,
@@ -3915,24 +4334,47 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       mapMode: map.dataset.universeRouteMapMode || null,
       mapParent: map.parentElement?.tagName,
       mapPosition: getComputedStyle(map).position,
+      mapVisible: Boolean(map.getClientRects().length) && getComputedStyle(map).display !== 'none',
       mapWidth: mapBounds.width,
+      savedFilterAriaLabel: document.querySelector('[data-saved-filter]')?.getAttribute('aria-label'),
     };
   });
   await assert(
     mobileLogsLayout.fieldGap <= 8
-      && mobileLogsLayout.mapBottom >= 10
-      && mobileLogsLayout.mapBottom <= 14
+      && mobileLogsLayout.fieldHeight <= 864
+      && mobileLogsLayout.labelFontSize >= 10
       && mobileLogsLayout.mapExpanded === 'false'
-      && mobileLogsLayout.mapHeight >= 43
-      && mobileLogsLayout.mapHeight <= 45
-      && mobileLogsLayout.mapLeft >= 11
-      && mobileLogsLayout.mapLeft <= 13
+      && !mobileLogsLayout.mapVisible
+      && mobileLogsLayout.mapHeight === 0
       && mobileLogsLayout.mapMode === 'floating'
       && mobileLogsLayout.mapParent === 'BODY'
+      && mobileLogsLayout.savedFilterAriaLabel === null
       && mobileLogsLayout.mapPosition === 'fixed'
-      && mobileLogsLayout.mapWidth >= 43
-      && mobileLogsLayout.mapWidth <= 45,
-    `Mobile Logs does not keep search adjacent to the galaxy with floating navigation: ${JSON.stringify(mobileLogsLayout)}`
+      && mobileLogsLayout.mapWidth === 0,
+    `Mobile Logs does not keep search adjacent to the galaxy with unobstructed navigation: ${JSON.stringify(mobileLogsLayout)}`
+  );
+  const mobileBrowseLink = mobilePage.locator('.galaxy-ledger__browse');
+  await mobileBrowseLink.focus();
+  const mobileBrowseKeyboardFocus = await mobileBrowseLink.evaluate((link) => document.activeElement === link);
+  await mobileBrowseLink.press('Enter');
+  await mobilePage.waitForTimeout(900);
+  const mobileBrowseState = await mobilePage.evaluate(() => {
+    const header = document.querySelector('#site-topbar').getBoundingClientRect();
+    const feed = document.querySelector('#blog-feed').getBoundingClientRect();
+    const firstCard = document.querySelector('#blog-feed .galaxy-entry').getBoundingClientRect();
+    return {
+      firstCardTop: firstCard.top,
+      hash: location.hash,
+      headerBottom: header.bottom,
+      feedTop: feed.top,
+    };
+  });
+  await assert(
+    mobileBrowseState.hash === '#blog-feed'
+      && mobileBrowseKeyboardFocus
+      && mobileBrowseState.feedTop >= mobileBrowseState.headerBottom + 4
+      && mobileBrowseState.firstCardTop >= mobileBrowseState.feedTop,
+    `Mobile Logs Browse shortcut lands under the sticky header: ${JSON.stringify(mobileBrowseState)}`
   );
   await mobilePage.fill('#galaxy-search', 'privacy');
   await mobilePage.locator('#galaxy-search').press('Enter');
@@ -3956,7 +4398,7 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   );
 
   // Blog post behavior
-  const firstBlogEntryLink = page.locator('#blog-feed article:not([hidden]) h3 a[href$=".html"]').first();
+  const firstBlogEntryLink = page.locator('#blog-feed article:not([hidden]) :is(h3, h4) a[href$=".html"]').first();
   await Promise.all([
     page.waitForURL('**/blog/*.html', { waitUntil: 'domcontentloaded', timeout: 5000 }),
     firstBlogEntryLink.click(),
@@ -3971,6 +4413,38 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   await assert(loadedTitle.length > 0, 'Blog post title is empty');
   await assert((await page.locator('#share-post-button').count()) > 0, 'Blog post share button is missing');
   await assert((await page.locator('#bookmark-post-button').count()) > 0, 'Blog post bookmark button is missing');
+  const articleActionGeometry = await page.locator('#post-actions').evaluate((actions) =>
+    [...actions.querySelectorAll('button:not([hidden]), a')].map((control) => {
+      const controlRect = control.getBoundingClientRect();
+      const textRange = document.createRange();
+      textRange.selectNodeContents(control);
+      const textRect = textRange.getBoundingClientRect();
+      const style = getComputedStyle(control);
+      return {
+        label: control.textContent.trim(),
+        width: controlRect.width,
+        height: controlRect.height,
+        centerDelta: Math.abs(
+          (controlRect.top + controlRect.bottom) / 2 - (textRect.top + textRect.bottom) / 2
+        ),
+        display: style.display,
+        alignItems: style.alignItems,
+        justifyContent: style.justifyContent,
+      };
+    })
+  );
+  await assert(
+    articleActionGeometry.length >= 3
+      && articleActionGeometry.every((control) =>
+        control.width >= 44
+        && control.height >= 44
+        && control.centerDelta <= 1.5
+        && control.display === 'flex'
+        && control.alignItems === 'center'
+        && control.justifyContent === 'center'
+      ),
+    `Blog post actions are not consistently centered 44px targets: ${JSON.stringify(articleActionGeometry)}`
+  );
 
   const bodyText = ((await page.locator('#post-body').textContent()) || '').trim();
   const bodyLooksLoaded = bodyText.length > 20 && !bodyText.includes('No body content available');
@@ -4000,7 +4474,67 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     await assert(openpayObjectFit === 'cover', `openpay hero uses object-fit ${openpayObjectFit}; expected cover`);
   }
 
+  const shiftedArticlePage = await mobile.newPage();
+  const shiftedArticleSession = await shiftedArticlePage.context().newCDPSession(shiftedArticlePage);
+  await shiftedArticleSession.send('Network.enable');
+  await shiftedArticleSession.send('Network.setCacheDisabled', { cacheDisabled: true });
+  await shiftedArticleSession.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 120,
+    downloadThroughput: 1_600_000 / 8,
+    uploadThroughput: 750_000 / 8,
+    connectionType: 'cellular4g',
+  });
+  await shiftedArticlePage.addInitScript(() => {
+    window.__articleLayoutShift = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!entry.hadRecentInput) window.__articleLayoutShift += entry.value;
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await shiftedArticlePage.goto(BASE_URL + '/blog/case-study-bitcoin-wallet-multichain-android-systems.html', {
+    waitUntil: 'domcontentloaded'
+  });
+  await shiftedArticlePage.waitForFunction(async () => {
+    await document.fonts.ready;
+    const hero = document.querySelector('.work-post-hero img');
+    return hero?.complete && hero.naturalWidth > 0;
+  }, null, { timeout: 10000 });
+  await shiftedArticlePage.waitForTimeout(1250);
+  const shiftedArticleState = await shiftedArticlePage.evaluate(() => {
+    const image = document.querySelector('.work-post-hero img');
+    return {
+      cls: window.__articleLayoutShift,
+      height: image?.getAttribute('height'),
+      width: image?.getAttribute('width'),
+    };
+  });
+  await assert(
+    shiftedArticleState.width === '1600'
+      && shiftedArticleState.height === '1200'
+      && shiftedArticleState.cls <= 0.1,
+    `Throttled work article geometry shifted beyond the good CLS threshold: ${JSON.stringify(shiftedArticleState)}`
+  );
+  await shiftedArticlePage.close();
+
   // Contact form behavior
+  await mobilePage.goto(BASE_URL + '/contact.html', { waitUntil: 'domcontentloaded' });
+  await mobilePage.waitForSelector('.bay-node--intent.is-loaded');
+  const compactContactMap = await mobilePage.evaluate(() => {
+    const map = document.querySelector('[data-universe-route-map]').getBoundingClientRect();
+    const state = document.querySelector('[data-module-state="mission"]').getBoundingClientRect();
+    const overlap = Math.max(0, Math.min(map.right, state.right) - Math.max(map.left, state.left))
+      * Math.max(0, Math.min(map.bottom, state.bottom) - Math.max(map.top, state.top));
+    return {
+      honeypotInert: document.querySelector('.payload-bay__trap').inert,
+      overlap
+    };
+  });
+  await assert(compactContactMap.honeypotInert, 'Contact honeypot remains exposed to assistive technology');
+  await assert(compactContactMap.overlap === 0,
+    `Compact route map covers the Contact topology state: ${JSON.stringify(compactContactMap)}`);
+
   await page.goto(BASE_URL + '/contact.html', { waitUntil: 'domcontentloaded' });
   const contactRuntime = JSON.parse(await page.locator('#contact-runtime-config').textContent());
   const action = await page.locator('#contact-form').getAttribute('action');
@@ -4043,6 +4577,17 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     const heroTitle = document.querySelector('.work-hero__title');
     const production = document.querySelector('#production-work');
     const routeMap = document.querySelector('.universe-route-map');
+    const contrastRatio = (foreground, background) => {
+      const channels = (value) => (value.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+      const luminance = (value) => channels(value).reduce((total, channel, index) => {
+        const normalized = channel / 255;
+        const linear = normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+        return total + linear * [0.2126, 0.7152, 0.0722][index];
+      }, 0);
+      const first = luminance(foreground);
+      const second = luminance(background);
+      return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+    };
     const rect = (element) => {
       const bounds = element.getBoundingClientRect();
       return { top: bounds.top, bottom: bounds.bottom, width: bounds.width, height: bounds.height, area: bounds.width * bounds.height };
@@ -4070,17 +4615,27 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
       },
       allImagesNamed: [...document.querySelectorAll('#production-work img, #more-work img, #public-builds img')]
         .every((image) => Boolean(image.getAttribute('alt')?.trim())),
+      archiveMonogramContrast: [...document.querySelectorAll('.work-monogram--popslide, .work-monogram--solo')]
+        .map((monogram) => {
+          const style = getComputedStyle(monogram);
+          return contrastRatio(style.color, style.backgroundColor);
+        }),
+      soloAssetLabelIncludesVisibleCaption: (() => {
+        const link = document.querySelector('a[href*="play.google.com/store/apps/developer?id=Solo+Technologies+Services"]');
+        const caption = link?.querySelector('figcaption')?.textContent.trim() || '';
+        return Boolean(caption) && link.getAttribute('aria-label')?.includes(caption);
+      })(),
     };
   });
   const expectedProductionProjects = ['Bitcoin.com Wallet', 'ITVX', 'OCBC Business', 'openpay', 'MySTC'];
   const expectedArchiveProjects = ['Littlepay', 'OWTO', 'Popslide', 'WebSafety', 'Solo', 'ProjectBASS', 'NTU Pass + NUS', 'Aqua Expeditions'];
-  const expectedPublicProjects = ['Persons Finder', 'Orchestrum', 'MemPalace'];
+  const expectedPublicProjects = ['Astra', 'Accompany, on!', 'Persons Finder', 'Orchestrum', 'MemPalace'];
   await assert(
-    portfolioContract.entryCount === 16
+    portfolioContract.entryCount === 18
       && JSON.stringify(portfolioContract.production) === JSON.stringify(expectedProductionProjects)
       && JSON.stringify(portfolioContract.archive) === JSON.stringify(expectedArchiveProjects)
       && JSON.stringify(portfolioContract.publicBuilds) === JSON.stringify(expectedPublicProjects),
-    `Work page no longer matches the public 5 / 8 / 3 portfolio baseline: ${JSON.stringify(portfolioContract)}`
+    `Work page no longer matches the public 5 / 8 / 5 portfolio baseline: ${JSON.stringify(portfolioContract)}`
   );
   await assert(
     portfolioContract.heroTitle === 'I build the parts people notice when they fail.'
@@ -4111,9 +4666,18 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   await assert(
     portfolioContract.imageCounts.production === 11
       && portfolioContract.imageCounts.archive === 7
-      && portfolioContract.imageCounts.publicBuilds === 1
+      && portfolioContract.imageCounts.publicBuilds === 7
       && portfolioContract.allImagesNamed,
     `Work image evidence changed: ${JSON.stringify(portfolioContract.imageCounts)}`
+  );
+  await assert(
+    portfolioContract.soloAssetLabelIncludesVisibleCaption
+      && portfolioContract.archiveMonogramContrast.length === 2
+      && portfolioContract.archiveMonogramContrast.every((ratio) => ratio >= 4.5),
+    `Work archive labels or monogram contrast regressed: ${JSON.stringify({
+      contrast: portfolioContract.archiveMonogramContrast,
+      soloAssetLabelIncludesVisibleCaption: portfolioContract.soloAssetLabelIncludesVisibleCaption,
+    })}`
   );
 
   const workPageText = ((await page.locator('body').textContent()) || '').replace(/\s+/g, ' ').trim();
@@ -4159,6 +4723,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   }
 
   const requiredProjectLinks = [
+    ['Astra', 'a[href="https://play.google.com/store/apps/details?id=tech.aconcepcion.astra"]'],
+    ['Accompany, on!', 'a[href="https://accompanyon.site/"]'],
     ['Bitcoin.com Wallet', 'a[href*="play.google.com/store/apps/details?id=com.bitcoin.mwallet"]'],
     ['ITVX', 'a[href*="play.google.com/store/apps/details?id=air.ITVMobilePlayer"]'],
     ['OCBC Business', 'a[href*="play.google.com/store/apps/details?id=com.ocbc.mobilebv"]'],
@@ -4187,13 +4753,38 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
     productionTitles: [...document.querySelectorAll('#production-work .work-case h3')].map((heading) => heading.textContent.trim()),
   }));
   await assert(
-    mobileWork.entryCount === 16
+    mobileWork.entryCount === 18
       && mobileWork.heroFontSize <= 58
       && mobileWork.rootWidth <= mobileWork.viewportWidth + 2
       && mobileWork.routeMapCount >= 6
       && JSON.stringify(mobileWork.productionTitles) === JSON.stringify(expectedProductionProjects),
     `Mobile Work layout or navigator regressed: ${JSON.stringify(mobileWork)}`
   );
+  await mobilePage.locator('[data-nova-field]').scrollIntoViewIfNeeded();
+  await mobilePage.waitForFunction(() => document.querySelector('[data-nova-field]')?.dataset.animationState === 'flowing', null, { timeout: 5000 });
+  const mobileSupernova = await mobilePage.evaluate(() => {
+    const canvas = document.querySelector('[data-nova-field]');
+    return {
+      animationState: canvas?.dataset.animationState,
+      frameRate: Number(canvas?.dataset.frameRate || 0),
+      pixelCount: Number(canvas?.dataset.pixelCount || 0),
+    };
+  });
+  await assert(
+    mobileSupernova.animationState === 'flowing'
+      && mobileSupernova.frameRate === 60
+      && mobileSupernova.pixelCount > 0
+      && mobileSupernova.pixelCount <= 750000,
+    `Mobile Work fluid renderer exceeds its budget: ${JSON.stringify(mobileSupernova)}`
+  );
+  await mobilePage.waitForFunction(() => document.querySelector('[data-nova-field]')?.dataset.phase === 'remnant', null, { timeout: 10000 });
+  await mobilePage.getByRole('button', { name: 'Pause motion', exact: true }).click();
+  await assert(await mobilePage.locator('[data-nova-field]').getAttribute('data-animation-state') === 'paused',
+    'Work supernova does not stop on pause');
+  await mobilePage.locator('[data-nova-ignite]').press('Enter');
+  await mobilePage.waitForFunction(() => document.querySelector('[data-nova-field]')?.dataset.animationState === 'flowing');
+  await assert(await mobilePage.locator('[data-nova-field]').getAttribute('data-pulse-count') === '1',
+    'Keyboard ignition does not send a pulse and resume the field');
 
   const reducedMotion = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 430, height: 932 } });
   const reducedMotionPage = await reducedMotion.newPage();
@@ -4211,6 +4802,22 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   await reducedMotionCard.hover();
   await assert(JSON.stringify(await positions()) === JSON.stringify(reducedBeforeHover),
     'Reduced-motion mode still moves the Bitcoin collage on hover');
+  const reducedSupernova = await reducedMotionPage.evaluate(() => {
+    const canvas = document.querySelector('[data-nova-field]');
+    return {
+      geometryCount: document.querySelectorAll('[data-nova-geometry] > *').length,
+      hidden: Boolean(canvas?.hidden),
+      pixelCount: canvas?.dataset.pixelCount || null,
+      state: document.documentElement.dataset.workSupernova,
+    };
+  });
+  await assert(
+    reducedSupernova.hidden
+      && reducedSupernova.geometryCount === 0
+      && reducedSupernova.pixelCount === null
+      && reducedSupernova.state === 'static',
+    `Reduced-motion visitors still initialize the Work supernova canvas: ${JSON.stringify(reducedSupernova)}`
+  );
   await reducedMotion.close();
 
   const noJavaScript = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 900 } });
@@ -4218,8 +4825,8 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   const noJavaScriptResponse = await noJavaScriptPage.goto(BASE_URL + '/work.html', { waitUntil: 'domcontentloaded' });
   await assert(noJavaScriptResponse && noJavaScriptResponse.status() >= 200 && noJavaScriptResponse.status() < 400,
     'Work page failed to load with JavaScript disabled');
-  await assert(await noJavaScriptPage.locator('[data-portfolio-entry]').count() === 16,
-    'Work page does not expose all 16 portfolio entries without JavaScript');
+  await assert(await noJavaScriptPage.locator('[data-portfolio-entry]').count() === 18,
+    'Work page does not expose all 18 portfolio entries without JavaScript');
   const staticWorkPageText = ((await noJavaScriptPage.locator('body').textContent()) || '').replace(/\s+/g, ' ').trim();
   for (const projectName of [...expectedProductionProjects, ...expectedArchiveProjects, ...expectedPublicProjects]) {
     await assert(staticWorkPageText.includes(projectName), `Work page hides ${projectName} when JavaScript is disabled`);

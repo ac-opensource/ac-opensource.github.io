@@ -1,48 +1,157 @@
 :root {
-  --universe-camera-x: 0vw;
-  --universe-camera-y: 0vh;
-  --universe-camera-z: 0px;
-  --universe-camera-scale: 1.04;
-  --universe-camera-tilt-x: 0deg;
-  --universe-camera-tilt-y: 0deg;
   --universe-focus-x: 50%;
   --universe-focus-y: 46%;
-  --universe-target-entry-x: 0vw;
-  --universe-target-entry-y: 0vh;
-  --universe-target-start-scale: 0.7;
-  --universe-source-exit-x: 0vw;
-  --universe-source-exit-y: 0vh;
-  --universe-source-exit-z: 0px;
-  --universe-source-tilt-x: 0deg;
-  --universe-source-tilt-y: 0deg;
-  --universe-sky-from: #020817;
-  --universe-sky-middle: #071a34;
-  --universe-sky-to: #020817;
+  --universe-surface-from: #faf9f4;
+  --universe-surface-to: #faf9f4;
   --universe-target-core: rgba(237, 246, 255, 0.94);
   --universe-target-halo: rgba(126, 182, 255, 0.38);
   --universe-slew-star-far: rgba(183, 216, 255, 0.56);
   --universe-slew-star-middle: rgba(126, 182, 255, 0.68);
   --universe-slew-star-near: rgba(121, 232, 222, 0.62);
-  --universe-observer-x: 0vw;
-  --universe-observer-y: 0vh;
-  --universe-observer-z: 0px;
   --universe-far-x: 0vw;
   --universe-far-y: 0vh;
-  --universe-far-z: 0px;
+  --universe-far-scale: 1;
   --universe-middle-x: 0vw;
   --universe-middle-y: 0vh;
-  --universe-middle-z: 0px;
+  --universe-middle-scale: 1;
   --universe-near-x: 0vw;
   --universe-near-y: 0vh;
-  --universe-near-z: 0px;
-  --universe-perspective-duration: 1550ms;
-  --universe-perspective-ease: cubic-bezier(0.45, 0, 0.55, 1);
+  --universe-near-scale: 1;
+  --universe-visual-entry-x: 0vw;
+  --universe-visual-entry-y: 0vh;
+  --universe-visual-start-scale: 0.976;
+  --universe-depart-duration: 200ms;
+  --universe-perspective-duration: 720ms;
+  /* Decelerating curves only: every motion starts at speed and settles. */
+  --universe-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --universe-ease-cover: cubic-bezier(0.3, 0.7, 0.2, 1);
+  --universe-ease-glide: cubic-bezier(0.3, 0, 0.15, 1);
+}
+
+:where(body[data-universe-region]) {
+  margin: 0;
+}
+
+/* Structural header fallback. The production shell must remain designed when
+   Tailwind's optional runtime is unavailable or JavaScript is disabled. The
+   zero-specificity selectors let each route keep its authored color system. */
+:where(#site-topbar) {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+  border-bottom: 1px solid rgba(120, 124, 115, 0.12);
+  background: rgba(250, 249, 244, 0.9);
+  backdrop-filter: blur(18px);
+}
+
+:where(#site-topbar > div) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  width: min(100%, 80rem);
+  margin-inline: auto;
+  padding: 0.75rem 1.5rem;
+  gap: 1rem;
+  align-items: center;
+}
+
+:where(#site-topbar > div > a:first-child) {
+  justify-self: start;
+  color: #2f342d;
+  font: 700 1.1rem/1.2 "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+:where([data-site-search-slot]) {
+  justify-self: end;
+  color: #5a5f65;
+  font: 600 0.625rem/1.2 "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:where(.site-search-link) {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+:where(#site-nav) {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+  justify-self: center;
+}
+
+:where(#site-nav a, #site-nav-mobile a) {
+  color: #5a5f65;
+  font: 600 0.75rem/1.2 "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+:where(#site-nav a[aria-current="page"], #site-nav-mobile a[aria-current="page"]) {
+  color: #1f5cba;
+  border-bottom: 2px solid currentColor;
+}
+
+:where(#site-nav-mobile) {
+  display: none;
+}
+
+@media screen {
+  #site-footer > div {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0 1.5rem;
+    padding: 1.25rem;
+    font-size: 0.6875rem;
+  }
+
+  #site-footer > div > a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  #site-footer > div > span:first-child {
+    width: 100%;
+    margin-bottom: 0.5rem;
+    text-align: center;
+  }
 }
 
 @view-transition {
   navigation: auto;
 }
 
+/* ---------------------------------------------------------------------------
+   Route travel is a fade-through beneath a persistent header.
+
+   depart  The source page is covered by its own sky: one opacity fade on one
+           fixed layer. The header and the sky map sit above the cover.
+   cover   Both documents present the same still sky when the document
+           changes, so the hold while the destination loads cannot be seen.
+   reveal  Once the destination is ready the cover lifts. Stars glide home,
+           the landmark resolves, then the heading copy, one line at a time.
+
+   Only opacity and transforms animate, so every frame stays on the
+   compositor. Nothing here triggers layout or repaints page content.
+   ------------------------------------------------------------------------- */
 .universe-depth-field {
   --universe-star-far: var(--universe-slew-star-far);
   --universe-star-middle: var(--universe-slew-star-middle);
@@ -53,18 +162,48 @@
   overflow: hidden;
   pointer-events: none;
   contain: layout paint style;
-  transform-style: preserve-3d;
 }
 
-html[data-universe-motion]::view-transition {
-  background-color: var(--universe-sky-from);
-  background-image:
-    radial-gradient(circle, var(--universe-slew-star-far) 0 0.75px, transparent 1.25px),
-    radial-gradient(circle, var(--universe-slew-star-middle) 0 0.95px, transparent 1.55px);
-  background-position: 2rem 4rem, 11rem 8rem;
-  background-size: 17rem 14rem, 29rem 23rem;
-  pointer-events: none;
-  animation: universe-search-sky var(--universe-perspective-duration) var(--universe-perspective-ease) both;
+/* At rest the field costs nothing: it is not painted or composited. */
+html:not([data-universe-motion]) .universe-depth-field {
+  visibility: hidden;
+}
+
+.universe-depth-field__veil {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background-color: var(--universe-surface-from);
+  opacity: 0;
+}
+
+/* The cover completes a frame or two before the document changes: some
+   engines stop animating the moment a navigation starts. */
+html[data-universe-motion="depart"] .universe-depth-field__veil {
+  opacity: 1;
+  transition: opacity calc(var(--universe-depart-duration) - 28ms) var(--universe-ease-cover);
+}
+
+html[data-universe-motion="arrive"] .universe-depth-field__veil {
+  background-color: var(--universe-surface-to);
+  opacity: 1;
+  animation: universe-surface-shift 220ms linear both;
+}
+
+/* Between a light and a dark surface the sky passes through dusk, not through
+   a flat grey. */
+html[data-universe-motion="arrive"][data-universe-sky="twilight"] .universe-depth-field__veil {
+  animation-name: universe-surface-dusk;
+}
+
+html[data-universe-motion="arrive"][data-universe-phase="reveal"] .universe-depth-field__veil {
+  opacity: 0;
+  transition: opacity calc(var(--universe-perspective-duration) * 0.5) cubic-bezier(0.3, 0.5, 0.3, 1);
+}
+
+/* A header that normally sits below the field stays above the cover. */
+html[data-universe-motion] .signals-topbar {
+  z-index: 50;
 }
 
 .universe-depth-field__plane {
@@ -78,35 +217,55 @@ html[data-universe-motion]::view-transition {
 }
 
 .universe-depth-field__plane--far {
+  --universe-plane-opacity: 0.54;
+  --universe-plane-transform: translate3d(var(--universe-far-x), var(--universe-far-y), 0) scale(var(--universe-far-scale));
   background-image:
     radial-gradient(circle, var(--universe-star-far) 0 0.8px, transparent 1.3px),
     radial-gradient(circle, var(--universe-star-far) 0 0.65px, transparent 1.1px);
   background-position: 3.8rem 8.4rem, 14.2rem 2.9rem;
   background-size: 15rem 12rem, 21rem 17rem;
-  view-transition-name: universe-depth-far;
 }
 
 .universe-depth-field__plane--middle {
+  --universe-plane-opacity: 0.42;
+  --universe-plane-transform: translate3d(var(--universe-middle-x), var(--universe-middle-y), 0) scale(var(--universe-middle-scale));
   background-image:
     radial-gradient(circle, var(--universe-star-middle) 0 1.2px, transparent 1.9px),
     radial-gradient(circle, var(--universe-star-middle) 0 0.95px, transparent 1.55px);
   background-position: 8.6rem 13.4rem, 22.8rem 5.2rem;
   background-size: 25rem 21rem, 34rem 28rem;
-  view-transition-name: universe-depth-middle;
 }
 
 .universe-depth-field__plane--near {
+  --universe-plane-opacity: 0.3;
+  --universe-plane-transform: translate3d(var(--universe-near-x), var(--universe-near-y), 0) scale(var(--universe-near-scale));
   background-image:
     radial-gradient(circle, var(--universe-star-near) 0 1.7px, transparent 2.7px),
     radial-gradient(circle, var(--universe-star-near) 0 1.35px, transparent 2.2px);
   background-position: 17rem 28rem, 51rem 12rem;
   background-size: 48rem 40rem, 66rem 54rem;
-  view-transition-name: universe-depth-near;
 }
 
-html[data-universe-motion] .universe-depth-field__plane--far { opacity: 0.54; }
-html[data-universe-motion] .universe-depth-field__plane--middle { opacity: 0.42; }
-html[data-universe-motion] .universe-depth-field__plane--near { opacity: 0.3; }
+/* Stars come up already offset by the distance still to cross, and hold
+   there across the document change: both documents draw the same field. */
+html[data-universe-motion] .universe-depth-field__plane {
+  opacity: var(--universe-plane-opacity);
+  transform: var(--universe-plane-transform);
+}
+
+html[data-universe-motion="depart"] .universe-depth-field__plane {
+  transition: opacity var(--universe-depart-duration) linear;
+}
+
+/* The observer settles: each plane glides home at its own depth rate, then
+   the field returns to the page. */
+html[data-universe-motion="arrive"][data-universe-phase="reveal"] .universe-depth-field__plane {
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform var(--universe-perspective-duration) var(--universe-ease-glide),
+    opacity calc(var(--universe-perspective-duration) * 0.5) linear calc(var(--universe-perspective-duration) * 0.42);
+}
 
 .universe-depth-field__target {
   position: absolute;
@@ -124,13 +283,57 @@ html[data-universe-motion] .universe-depth-field__plane--near { opacity: 0.3; }
     0 0 1.8rem color-mix(in srgb, var(--universe-star-far) 54%, transparent);
   opacity: 0;
   transform: translate(-50%, -50%) scale(0.45);
-  view-transition-name: universe-target-cue;
+}
+
+.universe-depth-field__target::before,
+.universe-depth-field__target::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.universe-depth-field__target::before {
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 1px solid color-mix(in srgb, var(--universe-target-core) 46%, transparent);
+}
+
+.universe-depth-field__target::after {
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 1px dotted color-mix(in srgb, var(--universe-target-core) 26%, transparent);
+}
+
+/* The guiding scope picks out the destination while the source recedes and
+   lets go of it the moment the destination starts to resolve. */
+html[data-universe-motion] .universe-depth-field__target {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+html[data-universe-motion="depart"] .universe-depth-field__target {
+  transition:
+    opacity var(--universe-depart-duration) linear,
+    transform var(--universe-depart-duration) var(--universe-ease-out);
+}
+
+html[data-universe-motion="arrive"][data-universe-phase="reveal"] .universe-depth-field__target {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(1.7);
+  transition:
+    opacity calc(var(--universe-perspective-duration) * 0.3) linear,
+    transform calc(var(--universe-perspective-duration) * 0.3) var(--universe-ease-out);
 }
 
 .universe-depth-field__supernova {
   position: absolute;
-  top: var(--universe-focus-y);
-  left: var(--universe-focus-x);
+  top: var(--universe-visual-y, var(--universe-focus-y));
+  left: var(--universe-visual-x, var(--universe-focus-x));
   display: block;
   width: clamp(7.5rem, 13vw, 11rem);
   aspect-ratio: 1;
@@ -162,55 +365,141 @@ html[data-universe-motion] .universe-depth-field__plane--near { opacity: 0.3; }
   transform: scale(2.5) rotate(19deg);
 }
 
+/* Layers are promoted only while they move. */
+html[data-universe-motion] .universe-depth-field__veil,
 html[data-universe-motion] .universe-depth-field__plane,
 html[data-universe-motion] .universe-depth-field__target,
 html[data-universe-motion] .universe-depth-field__supernova {
   will-change: opacity, transform;
 }
 
-.universe-depth-field__target::before,
-.universe-depth-field__target::after {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: block;
-  border-radius: 50%;
-  content: "";
+/* The destination's landmark resolves first, settling along the bearing and
+   depth it was approached from. Individual transform properties compose with
+   whatever transform the landmark already owns. */
+html[data-universe-motion="arrive"][data-universe-phase="reveal"] [data-universe-target-visual] {
+  animation: universe-visual-resolve calc(var(--universe-perspective-duration) * 0.86) var(--universe-ease-out) both;
+}
+
+/* Portfolio: the remnant expands out of the detonation, decelerating like
+   ejecta, with no overshoot. */
+html[data-universe-motion="arrive"][data-universe-phase="reveal"][data-universe-perspective-to="work"] [data-universe-target-visual] {
+  animation-name: universe-work-visual-genesis;
+}
+
+html[data-universe-motion="arrive"][data-universe-phase="reveal"][data-universe-perspective-to="work"] .universe-depth-field__supernova {
+  animation: universe-work-supernova-acquire calc(var(--universe-perspective-duration) * 0.8) cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+/* Then the copy stacked with the page heading, in reading order. */
+html[data-universe-motion="arrive"][data-universe-phase="reveal"] [data-universe-copy] {
+  animation: universe-copy-resolve calc(var(--universe-perspective-duration) * 0.62) var(--universe-ease-out) both;
+  animation-delay: calc(var(--universe-perspective-duration) * 0.12 + var(--universe-copy-index, 0) * 44ms);
+}
+
+@keyframes universe-surface-shift {
+  from { background-color: var(--universe-surface-from); }
+  to { background-color: var(--universe-surface-to); }
+}
+
+@keyframes universe-surface-dusk {
+  from { background-color: var(--universe-surface-from); }
+  50% { background-color: #50648c; }
+  to { background-color: var(--universe-surface-to); }
+}
+
+/* No end keyframe: each property lands on the element's own resting value. */
+@keyframes universe-visual-resolve {
+  from {
+    opacity: 0;
+    scale: var(--universe-visual-start-scale);
+    translate: var(--universe-visual-entry-x) var(--universe-visual-entry-y);
+  }
+}
+
+@keyframes universe-work-visual-genesis {
+  from {
+    opacity: 0;
+    scale: 0.12;
+  }
+  22% {
+    opacity: 1;
+  }
+}
+
+@keyframes universe-work-supernova-acquire {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.03);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.32);
+  }
+  48% {
+    opacity: 0.7;
+    transform: translate(-50%, -50%) scale(2.6);
+  }
+  78% {
+    opacity: 0.16;
+    transform: translate(-50%, -50%) scale(4.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(5.2);
+  }
+}
+
+@keyframes universe-copy-resolve {
+  from {
+    opacity: 0;
+    translate: 0 0.85rem;
+  }
+}
+
+/* --- Document change -------------------------------------------------------
+   Shared chrome is matched across documents and cross-dissolved in place, so
+   identical pixels never change: the header persists. */
+#site-topbar,
+.site-topbar,
+.signals-topbar {
+  view-transition-name: universe-site-header;
+}
+
+::view-transition-group(universe-site-header),
+::view-transition-group(universe-shared-navigation) {
+  animation-duration: 220ms;
+  animation-timing-function: ease;
+}
+
+::view-transition-group(universe-site-header) {
+  z-index: 10001;
+}
+
+::view-transition-group(universe-shared-navigation) {
+  z-index: 10000;
+}
+
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-group(universe-site-header),
+::view-transition-old(universe-site-header),
+::view-transition-new(universe-site-header),
+::view-transition-group(universe-shared-navigation),
+::view-transition-old(universe-shared-navigation),
+::view-transition-new(universe-shared-navigation) {
   pointer-events: none;
-  transform: translate(-50%, -50%);
 }
 
-.universe-depth-field__target::before {
-  width: 1.35rem;
-  height: 1.35rem;
-  border: 1px solid color-mix(in srgb, var(--universe-target-core) 46%, transparent);
-}
-
-.universe-depth-field__target::after {
-  width: 2.1rem;
-  height: 2.1rem;
-  border: 1px dotted color-mix(in srgb, var(--universe-target-core) 26%, transparent);
-}
-
-html[data-universe-motion] .universe-depth-field__target {
-  opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
-}
-
-::view-transition-image-pair(root),
-::view-transition-image-pair(universe-depth-far),
-::view-transition-image-pair(universe-depth-middle),
-::view-transition-image-pair(universe-depth-near),
-::view-transition-image-pair(universe-target-cue) {
-  isolation: auto;
-  perspective: 1400px;
-  transform-style: preserve-3d;
+/* Travel the controller did not stage (history traversal, links outside the
+   field): fade the old page out through the destination's surface, then fade
+   the new page in. The two pages are never double-exposed. */
+::view-transition {
+  background-color: var(--universe-surface-to);
 }
 
 ::view-transition-group(root) {
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-  transform-origin: var(--universe-focus-x) var(--universe-focus-y);
+  animation-duration: 420ms;
 }
 
 ::view-transition-old(root),
@@ -218,575 +507,170 @@ html[data-universe-motion] .universe-depth-field__target {
   height: 100%;
   overflow: clip;
   mix-blend-mode: normal;
-  backface-visibility: hidden;
+}
+
+/* No fill: both animations span the whole transition and end on the pages'
+   own values, so nothing is left in effect once the transition is over. */
+::view-transition-old(root) {
+  animation: universe-root-release 420ms var(--universe-ease-cover);
+}
+
+::view-transition-new(root) {
+  animation: universe-root-acquire 420ms var(--universe-ease-cover);
+}
+
+@keyframes universe-root-release {
+  from { opacity: 1; }
+  40%, to { opacity: 0; }
+}
+
+@keyframes universe-root-acquire {
+  from, 34% { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Staged travel: both documents show the same covered sky at the swap, so
+   the page itself is exchanged without animation. Only the chrome dissolves. */
+html[data-universe-motion]::view-transition-group(root) {
+  animation-duration: 220ms;
 }
 
 html[data-universe-motion]::view-transition-old(root) {
-  animation: universe-field-release var(--universe-perspective-duration) var(--universe-perspective-ease) both;
+  display: none;
+  animation: none;
 }
 
 html[data-universe-motion]::view-transition-new(root) {
-  animation: universe-field-acquire var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-html[data-universe-motion="arrive"][data-universe-perspective-to="home"] [data-camera-window],
-html[data-universe-motion="arrive"][data-universe-perspective-to="work"] .work-hero__art,
-html[data-universe-motion="arrive"][data-universe-perspective-to="projects"] .work-bitcoin-stage,
-html[data-universe-motion="arrive"][data-universe-perspective-to="about"] #stellar-spectrum-panel,
-html[data-universe-motion="arrive"][data-universe-perspective-to="profile"] #stellar-spectrum-panel,
-html[data-universe-motion="arrive"][data-universe-perspective-to="logs"] #galaxy-field,
-html[data-universe-motion="arrive"][data-universe-perspective-to="article"] .article-region__hero,
-html[data-universe-motion="arrive"][data-universe-perspective-to="contact"] [data-payload-visual],
-html[data-universe-motion="arrive"][data-universe-perspective-to="resume"] .resume-dossier__identity > aside,
-html[data-universe-motion="arrive"][data-universe-perspective-to="signals"] .signals-hero__telemetry {
-  view-transition-name: universe-target-visual;
-}
-
-html[data-universe-motion="arrive"][data-universe-perspective-to="work"] .universe-depth-field__supernova {
+  animation: none;
   opacity: 1;
-  view-transition-name: universe-work-supernova;
 }
 
-html[data-universe-motion="depart"][data-universe-perspective-from="home"] [data-camera-window],
-html[data-universe-motion="depart"][data-universe-perspective-from="work"] .work-hero__art,
-html[data-universe-motion="depart"][data-universe-perspective-from="projects"] .work-bitcoin-stage,
-html[data-universe-motion="depart"][data-universe-perspective-from="about"] #stellar-spectrum-panel,
-html[data-universe-motion="depart"][data-universe-perspective-from="profile"] #stellar-spectrum-panel,
-html[data-universe-motion="depart"][data-universe-perspective-from="logs"] #galaxy-field,
-html[data-universe-motion="depart"][data-universe-perspective-from="article"] .article-region__hero,
-html[data-universe-motion="depart"][data-universe-perspective-from="contact"] [data-payload-visual],
-html[data-universe-motion="depart"][data-universe-perspective-from="resume"] .resume-dossier__identity > aside,
-html[data-universe-motion="depart"][data-universe-perspective-from="signals"] .signals-hero__telemetry {
-  view-transition-name: universe-source-visual;
-}
-
-::view-transition-group(universe-target-visual) {
-  z-index: 9997;
-  overflow: visible;
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-  transform-origin: center;
-}
-
-::view-transition-image-pair(universe-target-visual) {
-  overflow: visible;
-  isolation: auto;
-  perspective: 1400px;
-  transform-style: preserve-3d;
-}
-
-::view-transition-old(universe-target-visual),
-::view-transition-new(universe-source-visual) {
-  display: none;
-}
-
-html[data-universe-motion]::view-transition-new(universe-target-visual) {
-  animation: universe-visual-acquire var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-  transform-origin: center;
-}
-
-html[data-universe-motion][data-universe-perspective-to="work"]::view-transition-new(universe-target-visual) {
-  animation-name: universe-work-visual-genesis;
-}
-
-::view-transition-group(universe-source-visual) {
-  z-index: 9996;
-  overflow: visible;
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-  transform-origin: center;
-}
-
-::view-transition-image-pair(universe-source-visual) {
-  overflow: visible;
-  isolation: auto;
-  perspective: 1400px;
-  transform-style: preserve-3d;
-}
-
-html[data-universe-motion]::view-transition-old(universe-source-visual) {
-  animation: universe-visual-release var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-  transform-origin: center;
-}
-
-::view-transition-old(universe-work-supernova) {
-  display: none;
-}
-
-::view-transition-group(universe-work-supernova) {
-  z-index: 9998;
-  overflow: visible;
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-  transform-origin: center;
-}
-
-::view-transition-image-pair(universe-work-supernova) {
-  overflow: visible;
-  isolation: auto;
-  perspective: 1400px;
-  transform-style: preserve-3d;
-}
-
-html[data-universe-motion][data-universe-perspective-to="work"]::view-transition-new(universe-work-supernova) {
-  animation: universe-work-supernova-acquire var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-::view-transition-group(universe-depth-far),
-::view-transition-group(universe-depth-middle),
-::view-transition-group(universe-depth-near),
-::view-transition-group(universe-target-cue) {
-  z-index: 9998;
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-  transform-origin: var(--universe-focus-x) var(--universe-focus-y);
-}
-
-html[data-universe-motion]::view-transition-group(universe-depth-far) {
-  animation-name: universe-camera-depth-far;
-}
-
-html[data-universe-motion]::view-transition-group(universe-depth-middle) {
-  animation-name: universe-camera-depth-middle;
-}
-
-html[data-universe-motion]::view-transition-group(universe-depth-near) {
-  animation-name: universe-camera-depth-near;
-}
-
-html[data-universe-motion]::view-transition-group(universe-target-cue) {
-  z-index: 9999;
-  animation-name: universe-target-acquisition;
-}
-
-::view-transition-old(universe-depth-far),
-::view-transition-new(universe-depth-far),
-::view-transition-old(universe-depth-middle),
-::view-transition-new(universe-depth-middle),
-::view-transition-old(universe-depth-near),
-::view-transition-new(universe-depth-near),
-::view-transition-old(universe-target-cue),
-::view-transition-new(universe-target-cue) {
-  mix-blend-mode: normal;
-}
-
-::view-transition-group(universe-shared-navigation) {
-  z-index: 10000;
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-}
-
-#site-topbar,
-.site-topbar,
-.signals-topbar {
-  view-transition-name: universe-site-header;
-}
-
-::view-transition-group(universe-site-header) {
-  z-index: 10001;
-  animation-duration: var(--universe-perspective-duration);
-  animation-timing-function: var(--universe-perspective-ease);
-}
-
-::view-transition-old(universe-site-header),
-::view-transition-new(universe-site-header),
-::view-transition-old(universe-shared-navigation),
-::view-transition-new(universe-shared-navigation) {
-  mix-blend-mode: normal;
-}
-
-html[data-universe-motion]::view-transition-group(root),
-html[data-universe-motion]::view-transition-old(root),
-html[data-universe-motion]::view-transition-new(root),
-html[data-universe-motion]::view-transition-group(universe-site-header),
-html[data-universe-motion]::view-transition-old(universe-site-header),
-html[data-universe-motion]::view-transition-new(universe-site-header),
-html[data-universe-motion]::view-transition-group(universe-shared-navigation),
-html[data-universe-motion]::view-transition-old(universe-shared-navigation),
-html[data-universe-motion]::view-transition-new(universe-shared-navigation) {
-  pointer-events: none;
-}
-
-html[data-universe-motion]::view-transition-old(universe-site-header),
-html[data-universe-motion]::view-transition-old(universe-shared-navigation) {
-  animation: universe-hud-release var(--universe-perspective-duration) linear both;
-}
-
-html[data-universe-motion]::view-transition-new(universe-site-header),
-html[data-universe-motion]::view-transition-new(universe-shared-navigation) {
-  animation: universe-hud-acquire var(--universe-perspective-duration) linear both;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion] {
-  overflow: hidden;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion="depart"] body {
-  transform-origin: var(--universe-focus-x) var(--universe-focus-y);
-  animation: universe-camera-fallback-depart var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-  will-change: filter, opacity, transform;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion="arrive"] body {
-  transform-origin: var(--universe-focus-x) var(--universe-focus-y);
-  animation: universe-camera-fallback-arrive var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-  will-change: filter, opacity, transform;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="home"] [data-camera-window],
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="work"] .work-hero__art,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="projects"] .work-bitcoin-stage,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="about"] #stellar-spectrum-panel,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="profile"] #stellar-spectrum-panel,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="logs"] #galaxy-field,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="article"] .article-region__hero,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="contact"] [data-payload-visual],
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="resume"] .resume-dossier__identity > aside,
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="signals"] .signals-hero__telemetry {
-  animation: universe-visual-acquire var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-  transform-origin: center;
-  will-change: opacity, transform;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="work"] .work-hero__art {
-  animation-name: universe-work-visual-genesis;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion="arrive"][data-universe-perspective-to="work"] .universe-depth-field__supernova {
-  animation: universe-work-supernova-acquire-live var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion] .universe-depth-field__plane--far {
-  animation: universe-camera-depth-far var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion] .universe-depth-field__plane--middle {
-  animation: universe-camera-depth-middle var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion] .universe-depth-field__plane--near {
-  animation: universe-camera-depth-near var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-html[data-universe-cross-document="false"][data-universe-motion] .universe-depth-field__target {
-  animation: universe-target-acquisition-fallback var(--universe-perspective-duration) var(--universe-perspective-ease) both;
-}
-
-@keyframes universe-field-release {
-  0%, 8% {
-    opacity: 1;
+/* Give every primary rail the same baseline and target area. At tablet widths
+   the wordmark needs its intrinsic column instead of half the leftover space. */
+@media (min-width: 768px) {
+  #site-topbar > div {
+    min-height: 64px;
+    padding-block: 10px;
   }
-  15% {
-    opacity: 0.72;
+
+  #site-topbar > div > a:first-child {
+    white-space: nowrap;
   }
-  20%, 100% {
-    opacity: 0;
+
+  #site-nav > a {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    padding-block: 0;
+    border-bottom: 2px solid transparent;
+    line-height: 1.2;
+  }
+
+  #site-nav > a[aria-current="page"] {
+    border-bottom-color: currentColor;
   }
 }
 
-@keyframes universe-field-acquire {
-  0%, 74% {
-    opacity: 0;
+@media (min-width: 768px) and (max-width: 1023px) {
+  #site-topbar > div {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
   }
-  80% {
-    opacity: 0.22;
-  }
-  87%, 100% {
-    opacity: 1;
+
+  #site-nav {
+    gap: clamp(12px, 1.8vw, 18px);
   }
 }
 
-@keyframes universe-camera-depth-far {
-  0%, 6% {
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1);
+/* Shared compact header contract. Route-specific styles may change color and
+   position, but mobile geometry and interactive target sizes stay identical. */
+@media (max-width: 767px) {
+  #site-topbar {
+    box-sizing: border-box;
+    border-bottom: 1px solid rgba(120, 124, 115, 0.12) !important;
   }
-  68%, 100% {
-    transform: perspective(1400px) translate3d(var(--universe-far-x), var(--universe-far-y), var(--universe-far-z)) scale(1.012);
+
+  #site-topbar > div {
+    box-sizing: border-box;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    width: 100%;
+    max-width: 1280px;
+    height: 52px;
+    min-height: 52px;
+    margin-inline: auto;
+    gap: 12px !important;
+    align-items: center;
+    padding: 12px 24px !important;
+  }
+
+  #site-topbar > div > a:first-child {
+    min-width: 0;
+    max-width: 100% !important;
+    overflow: hidden;
+    font-size: 18px !important;
+    line-height: 28px !important;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #site-topbar > div > :last-child:not(nav) {
+    font-size: 10px !important;
+    line-height: 15px !important;
+    white-space: nowrap;
+  }
+
+  #site-nav {
+    display: none !important;
+  }
+
+  #site-nav-mobile {
+    box-sizing: border-box;
+    display: flex !important;
+    width: 100%;
+    height: 60px;
+    min-height: 60px !important;
+    justify-content: center !important;
+    gap: clamp(0.35rem, 2vw, 0.72rem) !important;
+    align-items: center;
+    overflow-x: hidden;
+    padding: 8px max(0.65rem, env(safe-area-inset-right)) 8px max(0.65rem, env(safe-area-inset-left)) !important;
+    border-top: 1px solid rgba(120, 124, 115, 0.12) !important;
+    white-space: nowrap;
+    font-size: 10px !important;
+    line-height: 15px !important;
+    scrollbar-width: none;
+  }
+
+  #site-nav-mobile::-webkit-scrollbar {
+    display: none;
+  }
+
+  #site-nav-mobile > a {
+    box-sizing: border-box;
+    display: inline-flex !important;
+    min-width: 44px;
+    min-height: 44px !important;
+    flex: 0 0 auto;
+    align-items: center !important;
+    justify-content: center;
+    font-size: clamp(0.65625rem, 2.75vw, 0.6875rem) !important;
+    letter-spacing: -0.02em !important;
+  }
+
+  #site-nav-mobile > [data-route="/"] {
+    display: none !important;
   }
 }
 
-@keyframes universe-camera-depth-middle {
-  0%, 6% {
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1);
+@media (max-width: 374px) {
+  #site-topbar > div {
+    padding-inline: 16px !important;
+    gap: 8px !important;
   }
-  68%, 100% {
-    transform: perspective(1400px) translate3d(var(--universe-middle-x), var(--universe-middle-y), var(--universe-middle-z)) scale(1.035);
-  }
-}
 
-@keyframes universe-camera-depth-near {
-  0%, 6% {
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1);
-  }
-  68%, 100% {
-    transform: perspective(1400px) translate3d(var(--universe-near-x), var(--universe-near-y), var(--universe-near-z)) scale(1.07);
-  }
-}
-
-@keyframes universe-search-sky {
-  0%, 6% {
-    background-color: var(--universe-sky-from);
-  }
-  56% {
-    background-color: var(--universe-sky-middle);
-  }
-  68%, 100% {
-    background-color: var(--universe-sky-to);
-  }
-}
-
-@keyframes universe-visual-acquire {
-  0%, 10% {
-    opacity: 0;
-    transform:
-      perspective(1400px)
-      translate3d(
-        var(--universe-target-entry-x),
-        var(--universe-target-entry-y),
-        var(--universe-camera-z)
-      )
-      scale(var(--universe-target-start-scale))
-      rotateX(var(--universe-camera-tilt-x))
-      rotateY(var(--universe-camera-tilt-y));
-  }
-  20% {
-    opacity: 0.12;
-  }
-  38% {
-    opacity: 0.42;
-  }
-  54% {
-    opacity: 0.78;
-  }
-  68%, 100% {
-    opacity: 1;
-    transform:
-      perspective(1400px)
-      translate3d(0, 0, 0)
-      scale(1)
-      rotateX(0)
-      rotateY(0);
-  }
-}
-
-@keyframes universe-visual-release {
-  0%, 8% {
-    opacity: 1;
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1) rotateX(0) rotateY(0);
-  }
-  26% {
-    opacity: 0.48;
-  }
-  46%, 100% {
-    opacity: 0;
-    transform:
-      perspective(1400px)
-      translate3d(
-        var(--universe-source-exit-x),
-        var(--universe-source-exit-y),
-        var(--universe-source-exit-z)
-      )
-      scale(0.9)
-      rotateX(var(--universe-source-tilt-x))
-      rotateY(var(--universe-source-tilt-y));
-  }
-}
-
-@keyframes universe-work-visual-genesis {
-  0%, 10% {
-    opacity: 0;
-    transform:
-      perspective(1400px)
-      translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z))
-      scale(0.025)
-      rotateX(var(--universe-camera-tilt-x))
-      rotateY(var(--universe-camera-tilt-y));
-  }
-  19% {
-    opacity: 0.9;
-    transform:
-      perspective(1400px)
-      translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z))
-      scale(0.055)
-      rotateX(var(--universe-camera-tilt-x))
-      rotateY(var(--universe-camera-tilt-y));
-  }
-  36% {
-    opacity: 1;
-    transform:
-      perspective(1400px)
-      translate3d(
-        var(--universe-target-entry-x),
-        var(--universe-target-entry-y),
-        var(--universe-camera-z)
-      )
-      scale(0.34)
-      rotateX(var(--universe-camera-tilt-x))
-      rotateY(var(--universe-camera-tilt-y));
-  }
-  56% {
-    opacity: 1;
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1.08) rotateX(0) rotateY(0);
-  }
-  68%, 100% {
-    opacity: 1;
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1) rotateX(0) rotateY(0);
-  }
-}
-
-@keyframes universe-work-supernova-acquire {
-  0%, 10% {
-    opacity: 0;
-    transform: translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z)) scale(0.03);
-  }
-  19% {
-    opacity: 0.4;
-    transform: translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z)) scale(0.08);
-  }
-  30% {
-    opacity: 1;
-    transform: translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z)) scale(0.32);
-  }
-  48% {
-    opacity: 0.82;
-    transform: translate3d(0, 0, 0) scale(2.35);
-  }
-  62% {
-    opacity: 0.18;
-    transform: translate3d(0, 0, 0) scale(4.4);
-  }
-  68%, 100% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scale(5.2);
-  }
-}
-
-@keyframes universe-work-supernova-acquire-live {
-  0%, 10% {
-    opacity: 0;
-    transform:
-      translate(-50%, -50%)
-      translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z))
-      scale(0.03);
-  }
-  19% {
-    opacity: 0.4;
-    transform:
-      translate(-50%, -50%)
-      translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z))
-      scale(0.08);
-  }
-  30% {
-    opacity: 1;
-    transform:
-      translate(-50%, -50%)
-      translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), var(--universe-camera-z))
-      scale(0.32);
-  }
-  48% {
-    opacity: 0.82;
-    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(2.35);
-  }
-  62% {
-    opacity: 0.18;
-    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(4.4);
-  }
-  68%, 100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(5.2);
-  }
-}
-
-@keyframes universe-target-acquisition {
-  0%, 16% {
-    opacity: 0;
-    transform: translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), 0) scale(var(--universe-target-start-scale));
-  }
-  30% {
-    opacity: 0.18;
-  }
-  60% {
-    opacity: 0.72;
-  }
-  68% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  78% {
-    opacity: 0.46;
-  }
-  88%, 100% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes universe-target-acquisition-fallback {
-  0%, 16% {
-    opacity: 0;
-    transform:
-      translate(-50%, -50%)
-      translate3d(var(--universe-target-entry-x), var(--universe-target-entry-y), 0)
-      scale(var(--universe-target-start-scale));
-  }
-  30% {
-    opacity: 0.18;
-  }
-  60% {
-    opacity: 0.72;
-  }
-  68% {
-    opacity: 1;
-    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
-  }
-  78% {
-    opacity: 0.46;
-  }
-  88%, 100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes universe-hud-release {
-  0%, 72% { opacity: 1; }
-  79%, 100% { opacity: 0; }
-}
-
-@keyframes universe-hud-acquire {
-  0%, 72% { opacity: 0; }
-  79%, 100% { opacity: 1; }
-}
-
-@keyframes universe-camera-fallback-depart {
-  from {
-    opacity: 1;
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1) rotateX(0) rotateY(0);
-  }
-  to {
-    opacity: 0.05;
-    transform:
-      perspective(1400px)
-      translate3d(var(--universe-observer-x), var(--universe-observer-y), var(--universe-observer-z))
-      scale(var(--universe-camera-scale))
-      rotateX(var(--universe-camera-tilt-x))
-      rotateY(var(--universe-camera-tilt-y));
-  }
-}
-
-@keyframes universe-camera-fallback-arrive {
-  from {
-    opacity: 0.05;
-    transform:
-      perspective(1400px)
-      translate3d(var(--universe-observer-x), var(--universe-observer-y), var(--universe-observer-z))
-      scale(var(--universe-camera-scale))
-      rotateX(var(--universe-camera-tilt-x))
-      rotateY(var(--universe-camera-tilt-y));
-  }
-  to {
-    opacity: 1;
-    transform: perspective(1400px) translate3d(0, 0, 0) scale(1) rotateX(0) rotateY(0);
+  #site-topbar > div > a:first-child {
+    font-size: clamp(14px, 4.6vw, 17px) !important;
   }
 }
 
@@ -798,38 +682,19 @@ html[data-universe-cross-document="false"][data-universe-motion] .universe-depth
   ::view-transition-group(root),
   ::view-transition-old(root),
   ::view-transition-new(root),
-  ::view-transition-group(universe-depth-far),
-  ::view-transition-old(universe-depth-far),
-  ::view-transition-new(universe-depth-far),
-  ::view-transition-group(universe-depth-middle),
-  ::view-transition-old(universe-depth-middle),
-  ::view-transition-new(universe-depth-middle),
-  ::view-transition-group(universe-depth-near),
-  ::view-transition-old(universe-depth-near),
-  ::view-transition-new(universe-depth-near),
-  ::view-transition-group(universe-target-cue),
-  ::view-transition-old(universe-target-cue),
-  ::view-transition-new(universe-target-cue),
-  ::view-transition-group(universe-target-visual),
-  ::view-transition-old(universe-target-visual),
-  ::view-transition-new(universe-target-visual),
-  ::view-transition-group(universe-source-visual),
-  ::view-transition-old(universe-source-visual),
-  ::view-transition-new(universe-source-visual),
-  ::view-transition-group(universe-work-supernova),
-  ::view-transition-old(universe-work-supernova),
-  ::view-transition-new(universe-work-supernova),
   ::view-transition-group(universe-shared-navigation),
   ::view-transition-old(universe-shared-navigation),
   ::view-transition-new(universe-shared-navigation),
   ::view-transition-group(universe-site-header),
   ::view-transition-old(universe-site-header),
-  ::view-transition-new(universe-site-header),
-  html[data-universe-motion] body {
+  ::view-transition-new(universe-site-header) {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
-    filter: none !important;
-    transform: none !important;
+  }
+
+  [data-universe-target-visual],
+  [data-universe-copy] {
+    animation: none !important;
   }
 }
 

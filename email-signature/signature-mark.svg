@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title desc">
+  <title id="title">Andrew Concepcion orbital monogram</title>
+  <desc id="desc">The initials AC crossed by a blue and green orbital path.</desc>
+  <defs>
+    <linearGradient id="orbit" x1="25" y1="126" x2="136" y2="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1F5CBA"/>
+      <stop offset="1" stop-color="#4EDEA3"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="152" height="152" rx="28" fill="#FBFBF8" stroke="#C9D0CA" stroke-width="4"/>
+  <circle cx="31" cy="39" r="2.5" fill="#8A96AF"/>
+  <circle cx="129" cy="113" r="2" fill="#8A96AF"/>
+  <circle cx="118" cy="30" r="1.5" fill="#8A96AF"/>
+
+  <ellipse cx="80" cy="80" rx="59" ry="25" transform="rotate(-27 80 80)" fill="none" stroke="url(#orbit)" stroke-width="4"/>
+  <circle cx="133" cy="51" r="7" fill="#1F5CBA" stroke="#FBFBF8" stroke-width="4"/>
+
+  <g fill="none" stroke="#2F342D" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M38 109 60 51l23 58M47 86h27"/>
+    <path d="M122 65c-6-10-20-14-30-7-13 8-16 29-6 41 9 11 26 12 37 2"/>
+  </g>
+</svg>

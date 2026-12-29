@@ -1,11 +1,27 @@
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
 const { chromium } = require("playwright");
 const publication = require("./site-publication.config");
 
 const ROOT = path.join(__dirname, "..");
-const BASE_URL = process.env.OPTIONS_BASE_URL || "http://127.0.0.1:4180";
+const DIST_ROOT = path.join(ROOT, "dist");
+let BASE_URL = process.env.OPTIONS_BASE_URL || "";
 const GALLERY_PATH = "/experiments/universe-options/index.html";
+const MIME_TYPES = {
+  ".avif": "image/avif",
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".jpg": "image/jpeg",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".svg": "image/svg+xml; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".webp": "image/webp",
+  ".xml": "application/xml; charset=utf-8"
+};
 const REGIONS = [
   "dashboard",
   "work",
@@ -74,6 +90,45 @@ const REQUIRED_PRODUCTION_COPY = {
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+function createStaticServer() {
+  return http.createServer((request, response) => {
+    if (!request.url || !["GET", "HEAD"].includes(request.method || "")) {
+      response.writeHead(405, { Allow: "GET, HEAD" });
+      response.end();
+      return;
+    }
+
+    let filePath;
+    try {
+      const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+      const relativePath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+      const withIndex = relativePath.endsWith("/") ? `${relativePath}index.html` : relativePath;
+      filePath = path.resolve(DIST_ROOT, withIndex);
+      const distRelative = path.relative(DIST_ROOT, filePath);
+      if (distRelative.startsWith("..") || path.isAbsolute(distRelative)) filePath = null;
+    } catch (_error) {
+      response.writeHead(400);
+      response.end("Bad request");
+      return;
+    }
+
+    if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end("Not found");
+      return;
+    }
+
+    const stat = fs.statSync(filePath);
+    response.writeHead(200, {
+      "Cache-Control": "no-store",
+      "Content-Length": stat.size,
+      "Content-Type": MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream"
+    });
+    if (request.method === "HEAD") response.end();
+    else fs.createReadStream(filePath).pipe(response);
+  });
 }
 
 function localPath(href) {
@@ -192,7 +247,7 @@ async function smokeNoJavaScript(browser, routes) {
 
 async function verifySpiralGalaxyArchive(browser) {
   const route = "/experiments/universe-options/logs/05-spiral-galaxy-archive.html";
-  const expectedPosts = JSON.parse(fs.readFileSync(path.join(ROOT, "blog", "posts.json"), "utf8")).length;
+  const expectedPosts = JSON.parse(fs.readFileSync(path.join(DIST_ROOT, "blog", "posts.json"), "utf8")).length;
   const viewports = [
     { label: "desktop", width: 1440, height: 1000, reducedMotion: "no-preference" },
     { label: "narrow-tablet", width: 732, height: 922, reducedMotion: "no-preference" },
@@ -249,8 +304,8 @@ async function verifySpiralGalaxyArchive(browser) {
     assert(state.entries === expectedPosts && state.nodeTruth.length === expectedPosts,
       `Spiral Galaxy rendered ${state.nodeTruth.length} nodes and ${state.entries} entries instead of ${expectedPosts} at ${viewport.label}.`);
     assert(state.canvasWidth > 0 && state.canvasHeight > 0 && state.coreInsideField,
-      `Spiral Galaxy is missing its rendered galaxy or centered black-hole core at ${viewport.label}.`);
-    assert(/spiral arms.+black hole/i.test(state.fieldLabel || ""),
+      `Spiral Galaxy is missing its rendered galaxy or centered galactic core at ${viewport.label}.`);
+    assert(/spiral arms.+luminous galactic core/i.test(state.fieldLabel || ""),
       "Spiral Galaxy does not expose its visual model accessibly.");
     assert(state.nodeTruth.every((node) => node.label && node.minutes > 0 && node.size > 0),
       `Spiral Galaxy has an unlabeled or unsized article node at ${viewport.label}.`);
@@ -283,9 +338,9 @@ async function verifySpiralGalaxyArchive(browser) {
 
     await page.fill("#galaxy-search", "photography");
     if (viewport.reducedMotion !== "reduce") {
-      await page.waitForTimeout(180);
+      await page.waitForTimeout(viewport.width <= 920 ? 80 : 180);
       const duringTyping = await page.evaluate(() => ({
-        choreography: document.querySelector(".galaxy-hero").classList.contains("is-node-choreography"),
+        choreography: document.querySelector(".galaxy-hero").classList.contains("is-encounter-choreography"),
         state: document.querySelector(".galaxy-hero").dataset.merger
       }));
       assert(duringTyping.state === "archive" && !duringTyping.choreography,
@@ -298,7 +353,7 @@ async function verifySpiralGalaxyArchive(browser) {
     const merger = await page.evaluate(() => ({
       ejected: document.querySelectorAll(".galaxy-node.is-ejected").length,
       matches: document.querySelectorAll(".galaxy-node.is-match").length,
-      nodeChoreography: document.querySelector(".galaxy-hero").classList.contains("is-node-choreography"),
+      nodeChoreography: document.querySelector(".galaxy-hero").classList.contains("is-encounter-choreography"),
       remnantArms: [...document.querySelectorAll(".galaxy-node.is-match")].every((node) => Number(node.dataset.arm) < 2),
       state: document.querySelector(".galaxy-hero").dataset.merger
     }));
@@ -314,6 +369,174 @@ async function verifySpiralGalaxyArchive(browser) {
     }));
     assert(restored.state === "archive" && restored.ejected === 0,
       `Spiral Galaxy did not restore the complete archive after clearing search at ${viewport.label}.`);
+    await context.close();
+  }
+}
+
+async function verifySpiralGalaxyOffscreenPause(browser) {
+  const route = "/experiments/universe-options/logs/05-spiral-galaxy-archive.html";
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    reducedMotion: "no-preference"
+  });
+  await context.addInitScript(() => {
+    window.__galaxyCanvasFrames = 0;
+    const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas?.id === "galaxy-sky") window.__galaxyCanvasFrames += 1;
+      return clearRect.apply(this, args);
+    };
+    const drawArrays = WebGLRenderingContext.prototype.drawArrays;
+    WebGLRenderingContext.prototype.drawArrays = function (...args) {
+      if (this.canvas?.classList.contains("galaxy-sky")) window.__galaxyCanvasFrames += 1;
+      return drawArrays.apply(this, args);
+    };
+  });
+
+  const page = await context.newPage();
+  try {
+    await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await page.waitForSelector('#galaxy-field[data-ready="true"]', { timeout: 15000 });
+    await page.waitForFunction(() => (
+      document.querySelector(".galaxy-hero")?.dataset.galaxyActivity === "running"
+        && window.__galaxyCanvasFrames >= 3
+    ));
+
+    const runningStart = await page.evaluate(() => window.__galaxyCanvasFrames);
+    await page.waitForTimeout(180);
+    const runningEnd = await page.evaluate(() => window.__galaxyCanvasFrames);
+    assert(runningEnd > runningStart,
+      `Spiral Galaxy canvas did not advance while onscreen (${runningStart} → ${runningEnd}).`);
+
+    await page.evaluate(() => {
+      const index = document.querySelector("#galaxy-index");
+      window.scrollTo(0, Math.min(
+        document.documentElement.scrollHeight - window.innerHeight,
+        index.offsetTop + 160
+      ));
+    });
+    await page.waitForFunction(() => {
+      const hero = document.querySelector(".galaxy-hero");
+      return hero.getBoundingClientRect().bottom <= 0 && hero.dataset.galaxyActivity === "paused";
+    });
+    const pausedStart = await page.evaluate(() => window.__galaxyCanvasFrames);
+    await page.waitForTimeout(260);
+    const pausedEnd = await page.evaluate(() => window.__galaxyCanvasFrames);
+    assert(pausedEnd === pausedStart,
+      `Spiral Galaxy canvas kept drawing while offscreen (${pausedStart} → ${pausedEnd}).`);
+
+    await page.evaluate(() => document.querySelector(".galaxy-hero").scrollIntoView({ block: "start" }));
+    await page.waitForFunction(() => {
+      const hero = document.querySelector(".galaxy-hero");
+      const bounds = hero.getBoundingClientRect();
+      return bounds.bottom > 0 && bounds.top < innerHeight && hero.dataset.galaxyActivity === "running";
+    });
+    const resumedStart = await page.evaluate(() => window.__galaxyCanvasFrames);
+    await page.waitForTimeout(180);
+    const resumedEnd = await page.evaluate(() => window.__galaxyCanvasFrames);
+    assert(resumedEnd > resumedStart,
+      `Spiral Galaxy canvas did not resume after re-entry (${resumedStart} → ${resumedEnd}).`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function verifyGalaxyEncounterLifecycle(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
+  await context.addInitScript(() => {
+    window.__encounterFrames = [];
+    window.__galaxyCallbacks = 0;
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => request((timestamp) => {
+      const start = performance.now();
+      callback(timestamp);
+      if (callback.name === "animateGalaxy") window.__galaxyCallbacks += 1;
+      if (callback.name === "animateGalaxy" && document.querySelector(".galaxy-hero")?.classList.contains("has-stellar-encounter")) {
+        window.__encounterFrames.push({ timestamp, cost: performance.now() - start });
+      }
+    });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const time = () => page.locator(".galaxy-hero").evaluate((hero) => Number(hero.dataset.encounterTime || 0));
+  try {
+    await page.goto(`${BASE_URL}/blog/`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('#galaxy-field[data-ready="true"]');
+    await page.locator("#galaxy-search").fill("photography");
+    await page.waitForFunction(() => Number(document.querySelector(".galaxy-hero").dataset.encounterTime) > 0.5);
+    const movingNode = page.locator(".galaxy-node.is-match").first();
+    const firstTranslate = await movingNode.evaluate((node) => node.style.translate);
+    await page.waitForTimeout(180);
+    const secondTranslate = await movingNode.evaluate((node) => node.style.translate);
+    assert(firstTranslate !== secondTranslate && secondTranslate !== "", "Article nodes must travel with the particle encounter");
+    await page.locator("#galaxy-motion").click();
+    const paused = await time();
+    await page.waitForTimeout(250);
+    assert(await time() === paused, "Pausing must freeze the gravitational encounter");
+    assert(await page.locator("#galaxy-motion").getAttribute("aria-pressed") === "true", "Pause must expose its state");
+    await page.locator(".galaxy-node.is-match").first().click();
+    assert(await time() === paused, "Selecting an article must not restart or advance a paused encounter");
+    await page.keyboard.press("Escape");
+    await page.locator("#galaxy-motion").click();
+    await page.waitForFunction((before) => Number(document.querySelector(".galaxy-hero").dataset.encounterTime) > before + 0.2, paused);
+    const resumedAt = Date.now();
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.galaxyActivity === "settled", null, { timeout: 5500 });
+    assert(Date.now() - resumedAt < 5000, "The functional encounter must settle promptly");
+    const settledTime = await time();
+    await page.waitForTimeout(50);
+    const settledCallbacks = await page.evaluate(() => window.__galaxyCallbacks);
+    await page.waitForTimeout(250);
+    assert(await page.evaluate(() => window.__galaxyCallbacks) === settledCallbacks, "A completed merge must stop RAF callbacks");
+    assert(await time() === settledTime, "A completed merge must stop its simulation clock");
+    const results = await page.locator(".galaxy-node").evaluateAll((nodes) => nodes.map((node) => ({
+      match: node.classList.contains("is-match"), visibility: getComputedStyle(node).visibility,
+      opacity: Number(getComputedStyle(node).opacity), translate: node.style.translate
+    })));
+    assert(results.filter((node) => !node.match).every((node) => node.visibility === "hidden"), "Nonmatching nodes must disappear after the merge");
+    assert(results.filter((node) => node.match).every((node) => node.visibility !== "hidden" && node.opacity > 0.9), "Matching nodes must remain available after the merge");
+    const separation = await page.locator(".galaxy-hero").evaluate((hero) => Number(hero.dataset.encounterSeparation));
+    assert(separation < 0.2, `Encounter must reach a coalesced remnant, got separation ${separation}`);
+    const visibleBeforeReplay = await page.locator(".galaxy-entry:not([hidden])").count();
+    await page.locator("#galaxy-replay").click();
+    await page.waitForFunction(() => Number(document.querySelector(".galaxy-hero").dataset.encounterTime) < 1);
+    assert(await page.locator(".galaxy-entry:not([hidden])").count() === visibleBeforeReplay, "Replay must preserve filtering");
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.galaxyActivity === "settled", null, { timeout: 5500 });
+    await page.locator("#galaxy-search").fill("Android");
+    await page.waitForFunction(() => new URL(location.href).searchParams.get("q") === "Android");
+    await page.waitForTimeout(400);
+    assert(await time() < 3, "Changing subjects after completion must restart the encounter");
+    assert(await page.locator(".galaxy-hero").getAttribute("data-galaxy-activity") === "running", "A fresh search must wake the settled renderer");
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.galaxyActivity === "settled", null, { timeout: 5500 });
+    await page.locator("#galaxy-search").fill("");
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.encounterPhase === "archive");
+    const clearedCallbacks = await page.evaluate(() => window.__galaxyCallbacks);
+    await page.waitForTimeout(150);
+    assert(await page.evaluate(() => window.__galaxyCallbacks) > clearedCallbacks, "Clearing a settled encounter must restart RAF without toggling motion");
+    await page.locator("#galaxy-search").fill("Android");
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.encounterPhase === "approach");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.galaxyActivity === "paused");
+    assert(await page.locator("#galaxy-motion").isDisabled() && await page.locator("#galaxy-replay").isDisabled(), "Reduced motion must disable animation controls");
+    assert(await page.locator(".galaxy-hero").getAttribute("data-encounter-phase") === "remnant", "Reduced motion must present a static filtered galaxy");
+    await page.locator("#galaxy-search").fill("");
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.encounterPhase === "archive");
+    assert(await page.locator("#galaxy-replay").isHidden(), "Clearing the filter must remove replay");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.waitForFunction(() => document.querySelector(".galaxy-hero").dataset.galaxyActivity === "running");
+    const archiveCallbacks = await page.evaluate(() => window.__galaxyCallbacks);
+    await page.waitForTimeout(150);
+    assert(await page.evaluate(() => window.__galaxyCallbacks) > archiveCallbacks, "The cleared archive must resume animation");
+    assert(errors.length === 0, `Encounter raised page errors: ${errors.join("; ")}`);
+    const profile = await page.evaluate(() => {
+      const frames = window.__encounterFrames;
+      const costs = frames.map((frame) => frame.cost).sort((a, b) => a - b);
+      const intervals = frames.slice(1).map((frame, index) => frame.timestamp - frames[index].timestamp).filter((delta) => delta < 100).sort((a, b) => a - b);
+      return { samples: costs.length, callbackP95Ms: costs[Math.floor(costs.length * 0.95)], rafIntervalP95Ms: intervals[Math.floor(intervals.length * 0.95)] };
+    });
+    console.log(`Galaxy callback profile (headless, includes throttled RAF callbacks): ${JSON.stringify(profile)}`);
+    console.log(`Galaxy encounter lifecycle passed: pause/resume, selection, coalescence (${separation}), replay, new subject, reduced motion, clear.`);
+  } finally {
     await context.close();
   }
 }
@@ -469,18 +692,38 @@ function verifyPublicationBoundary() {
 }
 
 async function main() {
+  let server = null;
+  if (!BASE_URL) {
+    assert(fs.existsSync(DIST_ROOT), "dist is missing; run npm run build before the option contract.");
+    server = createStaticServer();
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    assert(typeof address === "object" && address?.port, "Option contract server did not allocate a port.");
+    BASE_URL = `http://127.0.0.1:${address.port}`;
+  }
+
   const browser = await chromium.launch({ headless: true });
   try {
     const options = await discoverOptions(browser);
     const routes = await smokeRoutes(browser, options);
     await smokeNoJavaScript(browser, routes);
     await verifySpiralGalaxyArchive(browser);
+    await verifySpiralGalaxyOffscreenPause(browser);
+    await verifyGalaxyEncounterLifecycle(browser);
     await verifyRound04PortfolioHierarchy(browser);
     await verifyPayloadFeedbackOptionalPrivate(browser);
     verifyPublicationBoundary();
     console.log(`Universe option contract passed: ${options.length} primary directions, ${routes.length} unique routes, desktop/mobile/reduced-motion/no-JS, exact archive publication boundary clean.`);
   } finally {
     await browser.close();
+    if (server) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
   }
 }
 

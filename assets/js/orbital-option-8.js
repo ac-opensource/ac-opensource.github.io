@@ -7,6 +7,7 @@
   const overview = root.querySelector("[data-overview]");
   const plane = root.querySelector("[data-orbit-plane]");
   const cameraWindow = root.querySelector("[data-camera-window]");
+  const cameraRig = root.querySelector("[data-camera-rig]");
   const nodes = [...root.querySelectorAll("[data-orbit-object]")];
   const tracks = [...root.querySelectorAll("[data-track]")];
   const mapControls = [...root.querySelectorAll("[data-map-target]")];
@@ -32,7 +33,7 @@
   const facetStatus = root.querySelector("[data-facet-status]");
 
   if (
-    !overview || !plane || !cameraWindow || nodes.length !== 6 || tracks.length !== 6 || mapControls.length !== 6 ||
+    !overview || !plane || !cameraWindow || !cameraRig || nodes.length !== 6 || tracks.length !== 6 || mapControls.length !== 6 ||
     details.length !== 6 || !mapHome || !detailLayer || !backdrop || !closeButton ||
     !viewToggle || !motionToggle || !resetToggle || !previewPanel || previewArticles.length !== 6 ||
     !previousFacet || !nextFacet || !facetPosition || !facetStatus
@@ -46,18 +47,28 @@
     ["profile", "Skills + interests"],
     ["work", "Work"],
     ["projects", "Highlighted projects"],
-    ["threads", "Current threads"],
+    ["threads", "Current work radar"],
     ["contact", "Contact"],
   ]);
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const motionIsReduced = () => reducedMotionQuery.matches;
   const shortQuery = window.matchMedia("(orientation: landscape) and (max-height: 560px) and (max-width: 1000px)");
   const phoneQuery = window.matchMedia("(max-width: 767px)");
+  const readingFlowQuery = window.matchMedia("(max-width: 1100px), (max-height: 800px)");
   // Compact describes the available geometry only. It scales the same orbital
   // model; it never freezes motion or replaces the ellipses with a carousel.
   const compactQuery = window.matchMedia("(max-width: 1100px)");
   const nodeByKey = new Map(nodes.map((node) => [node.dataset.orbitObject, node]));
+  const nodeLabelByKey = new Map(nodes.map((node) => [node.dataset.orbitObject, node.querySelector(".node-label")]));
   const trackByKey = new Map(tracks.map((track) => [track.dataset.track, track]));
   const detailByKey = new Map(details.map((detail) => [detail.dataset.facetDetail, detail]));
+  const projectLogoImages = [...(detailByKey.get("projects")?.querySelectorAll("img[data-src]") || [])];
+
+  const hydrateProjectLogos = () => {
+    projectLogoImages.forEach((image) => {
+      if (!image.src && image.dataset.src) image.src = image.dataset.src;
+    });
+  };
 
   // Each track has its own eccentricity, center and tilt. The paths stay purely
   // parametric so no collision response can introduce visible jumps or edge parking.
@@ -103,7 +114,7 @@
     resetTimers: new Map(),
     suppressClick: null,
     overviewScrollY: 0,
-    reduced: reducedMotionQuery.matches,
+    reduced: motionIsReduced(),
     phone: phoneQuery.matches,
     compact: compactQuery.matches,
     short: shortQuery.matches,
@@ -114,6 +125,7 @@
     focusAfterTransition: null,
     facetGesture: null,
     pendingFacet: null,
+    labelTransitionUntil: 0,
   };
 
   const cometParticlePalette = [
@@ -185,7 +197,15 @@
   const validKey = (key) => keys.includes(key);
   const keyFromHash = () => {
     const match = window.location.hash.match(/^#facet-([a-z-]+)$/);
-    return match && validKey(match[1]) ? match[1] : null;
+    if (match && validKey(match[1])) return match[1];
+    let id = window.location.hash.slice(1);
+    try {
+      id = decodeURIComponent(id);
+    } catch (_error) {
+      // Use the literal fragment when it is not valid URI-encoded text.
+    }
+    const detailKey = document.getElementById(id)?.closest("[data-facet-detail]")?.dataset.facetDetail;
+    return validKey(detailKey) ? detailKey : null;
   };
 
   const setPhase = (phase) => {
@@ -288,9 +308,32 @@
     }
   };
 
+  let labelProjection = null;
+  const labelGeometry = new Map();
+  const labelPlacements = new Map();
+  const updateLabelProjection = () => {
+    const matrix = new DOMMatrix(getComputedStyle(cameraRig).transform);
+    const inverse = matrix.inverse();
+    inverse.m41 = inverse.m42 = inverse.m43 = 0;
+    const counter = inverse.toString();
+    nodeLabelByKey.forEach((label) => label.style.setProperty("--label-counter", counter));
+    labelProjection = {
+      matrix,
+      width: cameraWindow.clientWidth,
+      height: cameraWindow.clientHeight,
+      perspective: Number.parseFloat(getComputedStyle(cameraWindow).perspective) || 1450,
+      measuredAt: performance.now(),
+    };
+  };
   const measure = () => {
     state.width = plane.clientWidth;
     state.height = plane.clientHeight;
+    labelPlacements.clear();
+    nodeLabelByKey.forEach((label, key) => {
+      const icon = nodeByKey.get(key).querySelector(".sculpture");
+      labelGeometry.set(key, { width: label.offsetWidth, height: label.offsetHeight, icon: Math.max(icon.offsetWidth, icon.offsetHeight) });
+    });
+    updateLabelProjection();
   };
 
   const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
@@ -390,10 +433,12 @@
     const focusX = state.width * .04;
     const focusY = state.height * .02;
     const awayFromFocus = Math.atan2(point.y - focusY, point.x - focusX) * 180 / Math.PI;
-    node.style.setProperty("--tail-angle", `${awayFromFocus.toFixed(3)}deg`);
+    const angle = `${awayFromFocus.toFixed(3)}deg`;
+    node.dataset.tailAngle = angle;
+    return angle;
   };
 
-  const syncCometWake = (node, point, previousPoint = null, orbitDirection = 1) => {
+  const syncCometWake = (node, point) => {
     if (cometWake.parentElement !== node) node.append(cometWake);
     const focusX = state.width * .04;
     const focusY = state.height * .02;
@@ -404,22 +449,108 @@
     const distanceRatio = clamp((solarDistance - scale * .045) / (scale * .73), 0, 1);
     const proximity = 1 - distanceRatio;
     const wakeScale = .64 + proximity * .78;
-    let dustSide = -Math.sign(orbitDirection || 1);
+    const angle = syncTailDirection(node, point);
+    const renderedScale = wakeScale.toFixed(3);
+    node.dataset.wakeScale = renderedScale;
+    // Keep the wake independent of the responsive counter-rotation on node children.
+    cometWake.style.setProperty("transform", `translate(0,-50%) rotate(${angle}) scaleX(${renderedScale})`, "important");
+    node.dataset.solarProximity = proximity.toFixed(3);
+    // The wake declares its own inverse, intensity and dust constants in CSS.
+    // Writing shadowed copies on the node only invalidated its animated subtree.
+  };
 
-    if (previousPoint) {
-      const velocityX = point.x - previousPoint.x;
-      const velocityY = point.y - previousPoint.y;
-      const orbitalCross = radialX * velocityY - radialY * velocityX;
-      if (Math.abs(orbitalCross) > .01) dustSide = -Math.sign(orbitalCross);
-    }
+  const renderedLayers = new WeakMap();
 
-    syncTailDirection(node, point);
-    node.style.setProperty("--wake-scale", wakeScale.toFixed(3));
-    node.style.setProperty("--wake-inverse", (1 / wakeScale).toFixed(3));
-    node.style.setProperty("--wake-intensity", (.72 + proximity * .28).toFixed(3));
-    node.style.setProperty("--solar-proximity", proximity.toFixed(3));
-    node.style.setProperty("--dust-angle", `${(dustSide * (2.5 + proximity * 4.5)).toFixed(3)}deg`);
-    node.style.setProperty("--dust-bend", `${(dustSide * (5 + proximity * 11)).toFixed(3)}px`);
+  const setLabelProperty = (label, property, value) => {
+    if (label.style.getPropertyValue(property) !== value) label.style.setProperty(property, value);
+  };
+
+  // Caption placement uses cached text sizes and the camera projection. The
+  // moving bodies retain their exact paths, even when captions change sides.
+  const placeNodeLabels = (points) => {
+    if (!labelProjection || state.phase !== "overview") return;
+    const now = performance.now();
+    if (now < state.labelTransitionUntil && now - labelProjection.measuredAt > 80) updateLabelProjection();
+    const { matrix, width, height, perspective } = labelProjection;
+    const projected = points.map((point, index) => {
+      const geometry = labelGeometry.get(profiles[index].key);
+      const z = matrix.m13 * point.x + matrix.m23 * point.y + matrix.m43;
+      const scale = perspective / (perspective - z);
+      const x = width / 2 + (matrix.m11 * point.x + matrix.m21 * point.y + matrix.m41) * scale;
+      const y = height / 2 + (matrix.m12 * point.x + matrix.m22 * point.y + matrix.m42) * scale;
+      return { x, y, scale, radius: geometry.icon * scale * .65, width: geometry.width * scale, height: geometry.height * scale };
+    });
+    const occupied = projected.map((point) => ({ left: point.x - point.radius, top: point.y - point.radius, right: point.x + point.radius, bottom: point.y + point.radius }));
+    const originX = state.width * .04;
+    const originY = state.height * .02;
+    const originScale = perspective / (perspective - matrix.m13 * originX - matrix.m23 * originY - matrix.m43);
+    const origin = {
+      x: width / 2 + (matrix.m11 * originX + matrix.m21 * originY + matrix.m41) * originScale,
+      y: height / 2 + (matrix.m12 * originX + matrix.m22 * originY + matrix.m42) * originScale,
+      radius: (state.phone ? 26 : 45) * originScale,
+    };
+    occupied.push({ left: origin.x - origin.radius, top: origin.y - origin.radius, right: origin.x + origin.radius, bottom: origin.y + origin.radius });
+    const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    projected.forEach((point, index) => {
+      const label = nodeLabelByKey.get(profiles[index].key);
+      const halfWidth = point.width / 2;
+      const halfHeight = point.height / 2;
+      const gap = point.radius + 10;
+      const outward = point.x < width / 2 ? -1 : 1;
+      const choices = [
+        { id: outward < 0 ? "left" : "right", x: point.x + outward * (gap + halfWidth), y: point.y },
+        { id: outward < 0 ? "right" : "left", x: point.x - outward * (gap + halfWidth), y: point.y },
+        { id: "above", x: point.x, y: point.y - gap - halfHeight },
+        { id: "below", x: point.x, y: point.y + gap + halfHeight },
+        { id: "above-left", x: point.x - gap - halfWidth, y: point.y - gap - halfHeight },
+        { id: "above-right", x: point.x + gap + halfWidth, y: point.y - gap - halfHeight },
+        { id: "below-left", x: point.x - gap - halfWidth, y: point.y + gap + halfHeight },
+        { id: "below-right", x: point.x + gap + halfWidth, y: point.y + gap + halfHeight },
+        { id: "above-clear", x: point.x, y: point.y - gap - halfHeight - 90 },
+        { id: "below-clear", x: point.x, y: point.y + gap + halfHeight + 90 },
+        { id: "left-clear", x: point.x - gap - halfWidth - 80, y: point.y },
+        { id: "right-clear", x: point.x + gap + halfWidth + 80, y: point.y },
+      ];
+      let best = null;
+      const consider = (choice, preference) => {
+        const x = clamp(choice.x, halfWidth + 12, width - halfWidth - 12);
+        const y = clamp(choice.y, halfHeight + 12, height - halfHeight - 12);
+        const bounds = { left: x - halfWidth, top: y - halfHeight, right: x + halfWidth, bottom: y + halfHeight };
+        const overlapArea = occupied.reduce((total, other) => total + overlap(bounds, other), 0);
+        const score = overlapArea * 1000 + Math.hypot(x - choice.x, y - choice.y) + preference * 12 - (labelPlacements.get(profiles[index].key) === choice.id ? 20 : 0);
+        if (!best || score < best.score) best = { x, y, bounds, overlapArea, score, id: choice.id };
+      };
+      choices.forEach(consider);
+      // At a close encounter, search the remaining reading space rather than
+      // overlapping or hiding a destination. Leaders keep the body associated.
+      if (best.overlapArea > 0) {
+        const left = halfWidth + 12;
+        const top = halfHeight + 12;
+        const right = width - halfWidth - 12;
+        const bottom = height - halfHeight - 12;
+        const columns = Math.max(1, Math.ceil((right - left) / 32));
+        const rows = Math.max(1, Math.ceil((bottom - top) / 32));
+        for (let column = 0; column <= columns; column += 1) {
+          for (let row = 0; row <= rows; row += 1) {
+            const x = left + (right - left) * column / columns;
+            const y = top + (bottom - top) * row / rows;
+            consider({ id: `space-${column}-${row}`, x, y }, choices.length + Math.hypot(x - point.x, y - point.y) / 12);
+          }
+        }
+      }
+      occupied.push({ left: best.bounds.left - 8, top: best.bounds.top - 8, right: best.bounds.right + 8, bottom: best.bounds.bottom + 8 });
+      labelPlacements.set(profiles[index].key, best.id);
+      const x = (best.x - point.x) / point.scale;
+      const y = (best.y - point.y) / point.scale;
+      const distance = Math.hypot(x, y);
+      const geometry = labelGeometry.get(profiles[index].key);
+      const leaderStart = Math.min(geometry.width * distance / (2 * Math.max(Math.abs(x), .01)), geometry.height * distance / (2 * Math.max(Math.abs(y), .01))) + 5;
+      setLabelProperty(label, "--label-x", `${x.toFixed(1)}px`);
+      setLabelProperty(label, "--label-y", `${y.toFixed(1)}px`);
+      setLabelProperty(label, "--label-leader-start", `${leaderStart.toFixed(1)}px`);
+      setLabelProperty(label, "--label-leader-length", `${Math.max(0, distance - leaderStart - geometry.icon / 2 - 5).toFixed(1)}px`);
+      setLabelProperty(label, "--label-leader-angle", `${(Math.atan2(-y, -x) * 180 / Math.PI).toFixed(1)}deg`);
+    });
   };
 
   const render = () => {
@@ -430,15 +561,18 @@
       const node = nodeByKey.get(profile.key);
       const point = points[index];
       const custom = state.customOrbits.get(profile.key);
-      node.style.setProperty("--x", `${point.x.toFixed(2)}px`);
-      node.style.setProperty("--y", `${point.y.toFixed(2)}px`);
-      node.style.setProperty("--depth", point.depth.toFixed(3));
-      node.style.setProperty("--layer", String(point.layer));
+      node.style.translate = `${point.x.toFixed(2)}px ${point.y.toFixed(2)}px`;
+      // Layer changes only when a body crosses a depth band. Avoid dirtying
+      // its entire subtree with unchanged inherited custom properties.
+      if (renderedLayers.get(node) !== point.layer) {
+        node.style.setProperty("--layer", String(point.layer));
+        renderedLayers.set(node, point.layer);
+      }
       if (custom && !(state.drag?.active && state.drag.key === profile.key)) {
-        syncCometWake(node, point, custom.previousPoint, custom.direction);
-        custom.previousPoint = point;
+        syncCometWake(node, point);
       }
     });
+    placeNodeLabels(points);
   };
 
   const stopFrame = () => {
@@ -489,6 +623,7 @@
   };
 
   const syncMotion = () => {
+    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden ? "idle" : "active";
     root.dataset.motion = state.reduced ? "reduced" : (state.paused ? "paused" : "active");
     motionToggle.setAttribute("aria-disabled", String(state.reduced));
     motionToggle.setAttribute("aria-pressed", String(state.paused));
@@ -506,7 +641,9 @@
   };
 
   const setView = (view, { sound = true } = {}) => {
-    state.view = view === "top" ? "top" : "orbit";
+    const nextView = view === "top" ? "top" : "orbit";
+    if (nextView !== state.view) state.labelTransitionUntil = performance.now() + 1200;
+    state.view = nextView;
     root.dataset.view = state.view;
     const top = state.view === "top";
     viewToggle.setAttribute("aria-pressed", String(top));
@@ -596,6 +733,7 @@
   };
 
   const syncSelection = () => {
+    if (state.selected === "projects") hydrateProjectLogos();
     nodes.forEach((node) => {
       const selected = node.dataset.orbitObject === state.selected;
       node.classList.toggle("is-selected", selected);
@@ -625,7 +763,7 @@
         profile: "Platforms, craft, and interests.",
         work: "Production record, leadership, and delivery.",
         projects: "Bitcoin.com Wallet and selected shipped systems.",
-        threads: "Agents, privacy, and observation.",
+        threads: "Dated portfolio, agent-delivery, and memory-system work.",
         contact: "Complex systems and thoughtful collaboration."
       };
       facetStatus.textContent = `${labels.get(state.selected)} · ${summaries[state.selected]}`;
@@ -674,6 +812,14 @@
     (focusTarget || closeButton).focus({ preventScroll: true });
   };
 
+  const scrollDetailToStart = ({ immediate = false } = {}) => {
+    if (!readingFlowQuery.matches) return;
+    window.scrollTo({
+      top: root.offsetTop,
+      behavior: immediate || state.reduced ? "auto" : "smooth",
+    });
+  };
+
   const selectFacet = (key, options = {}) => {
     if (!validKey(key)) return;
     const { historyMode = "push", sound = true, immediate = false, opener = null, focusAfterTransition = null } = options;
@@ -682,7 +828,7 @@
     clearTransferState();
     const enteringFromOverview = !state.selected;
     const activeFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (state.phone && enteringFromOverview) state.overviewScrollY = window.scrollY;
+    if (enteringFromOverview) state.overviewScrollY = readingFlowQuery.matches ? window.scrollY : 0;
     if (state.selected) state.held.delete(state.selected);
     state.selected = key;
     state.held.add(key);
@@ -702,12 +848,7 @@
     setPhase(immediate || state.reduced ? "focused" : "focusing");
     if (sound) playCue("select");
     startFrame();
-    if (state.phone) {
-      window.scrollTo({
-        top: root.offsetTop,
-        behavior: immediate || state.reduced ? "auto" : "smooth",
-      });
-    }
+    scrollDetailToStart({ immediate });
 
     if (immediate || state.reduced) {
       const focusTarget = state.focusAfterTransition || closeButton;
@@ -735,7 +876,7 @@
     syncSelection();
     startFrame();
     if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
-    if (state.phone) {
+    if (readingFlowQuery.matches) {
       window.scrollTo({
         top: state.overviewScrollY,
         behavior: state.reduced ? "auto" : "smooth",
@@ -782,6 +923,9 @@
     if (transfer.historyMode) writeHistory(transfer.key, transfer.historyMode);
     overview.inert = true;
     startFrame();
+    // The incoming facet now owns the normal-flow height. Reset the document
+    // at this neutral handoff, while desktop keeps its element scrollers.
+    scrollDetailToStart({ immediate: true });
 
     later(() => {
       if (state.pendingFacet !== transfer || state.phase !== "transferring") return;
@@ -857,10 +1001,10 @@
     nodeByKey.get(keys[index])?.focus({ preventScroll: true });
   };
 
-  const nodePoint = (node) => ({
-    x: Number.parseFloat(node.style.getPropertyValue("--x")) || 0,
-    y: Number.parseFloat(node.style.getPropertyValue("--y")) || 0,
-  });
+  const nodePoint = (node) => {
+    const [x, y] = node.style.translate.split(" ").map(Number.parseFloat);
+    return { x: x || 0, y: y || 0 };
+  };
 
   // Calibrate the camera at the grabbed node. Two tiny, synchronous probes give
   // a local screen-space basis that already includes tilt, scale and perspective.
@@ -871,12 +1015,11 @@
       return { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 };
     };
     const origin = center();
-    node.style.setProperty("--x", `${point.x + probe}px`);
+    node.style.translate = `${point.x + probe}px ${point.y}px`;
     const xProbe = center();
-    node.style.setProperty("--x", `${point.x}px`);
-    node.style.setProperty("--y", `${point.y + probe}px`);
+    node.style.translate = `${point.x}px ${point.y + probe}px`;
     const yProbe = center();
-    node.style.setProperty("--y", `${point.y}px`);
+    node.style.translate = `${point.x}px ${point.y}px`;
 
     const xAxis = { x: (xProbe.x - origin.x) / probe, y: (xProbe.y - origin.y) / probe };
     const yAxis = { x: (yProbe.x - origin.x) / probe, y: (yProbe.y - origin.y) / probe };
@@ -941,11 +1084,11 @@
 
     const finish = () => {
       node.classList.remove("is-resetting");
-      node.style.removeProperty("--tail-angle");
-      node.style.removeProperty("--wake-scale");
+      delete node.dataset.tailAngle;
+      delete node.dataset.wakeScale;
       node.style.removeProperty("--wake-inverse");
       node.style.removeProperty("--wake-intensity");
-      node.style.removeProperty("--solar-proximity");
+      delete node.dataset.solarProximity;
       node.style.removeProperty("--dust-angle");
       node.style.removeProperty("--dust-bend");
       if (state.selected !== key && !node.matches(":hover") && document.activeElement !== node) state.held.delete(key);
@@ -989,7 +1132,6 @@
       majorRatio: majorRadius / Math.max(scale, 1),
       minorRatio: minorRadius / Math.max(scale, 1),
       period: clamp(34 - speed * .009, 18, 34),
-      previousPoint: null,
       tilt: tiltRadians * 180 / Math.PI,
     };
 
@@ -1075,12 +1217,11 @@
     drag.node.setAttribute("aria-grabbed", "true");
     root.dataset.dragging = drag.key;
     const delta = pointerDeltaToPlane(drag.basis, clientX, clientY);
-    const previousPoint = drag.point;
     drag.point = {
       x: clamp(drag.startPoint.x + delta.x, state.width * -.54, state.width * .54),
       y: clamp(drag.startPoint.y + delta.y, state.height * -.5, state.height * .5),
     };
-    syncCometWake(drag.node, drag.point, previousPoint);
+    syncCometWake(drag.node, drag.point);
     const time = performance.now();
     drag.samples.push({ ...drag.point, time });
     drag.samples = drag.samples.filter((sample) => time - sample.time <= 140);
@@ -1301,7 +1442,9 @@
   };
 
   window.addEventListener("popstate", restoreFromLocation);
-  window.addEventListener("resize", () => {
+  let resizeFrame = 0;
+  const resizeScene = () => {
+    resizeFrame = 0;
     cancelNodeDrag();
     state.compact = compactQuery.matches;
     state.phone = phoneQuery.matches;
@@ -1311,38 +1454,33 @@
     if (state.cometKey) syncCustomTrack(state.cometKey);
     if (state.preview) placePreview(state.previewAnchor || nodeByKey.get(state.preview));
     syncMotion();
-  }, { passive: true });
+  };
+  const scheduleResize = () => {
+    if (!resizeFrame) resizeFrame = window.requestAnimationFrame(resizeScene);
+  };
+  // Responsive detail flow can resize the underlying rig without a window
+  // resize. Keep its parametric coordinates tied to the actual plane size.
+  if ("ResizeObserver" in window) new ResizeObserver(scheduleResize).observe(plane);
+  cameraRig.addEventListener("transitionend", (event) => {
+    if (event.target === cameraRig && event.propertyName === "transform") scheduleResize();
+  });
+  document.fonts?.ready.then(scheduleResize);
+  window.addEventListener("resize", scheduleResize, { passive: true });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) cancelNodeDrag();
-    startFrame();
+    syncMotion();
   });
-  reducedMotionQuery.addEventListener?.("change", (event) => {
+  const syncReducedMotion = () => {
     cancelNodeDrag();
-    state.reduced = event.matches;
+    state.reduced = motionIsReduced();
     if (state.reduced && state.cometKey) {
       resetCustomOrbit(state.cometKey, { sound: false, immediate: true });
     }
     syncMotion();
-  });
-  compactQuery.addEventListener?.("change", (event) => {
-    cancelNodeDrag();
-    state.compact = event.matches;
-    state.phone = phoneQuery.matches;
-    state.short = shortQuery.matches;
-    measure();
-    syncRegularTracks();
-    if (state.cometKey) syncCustomTrack(state.cometKey);
-    syncMotion();
-  });
-  phoneQuery.addEventListener?.("change", (event) => {
-    cancelNodeDrag();
-    state.phone = event.matches;
-    state.short = shortQuery.matches;
-    measure();
-    syncRegularTracks();
-    if (state.cometKey) syncCustomTrack(state.cometKey);
-    syncMotion();
-  });
+  };
+  reducedMotionQuery.addEventListener?.("change", syncReducedMotion);
+  compactQuery.addEventListener?.("change", scheduleResize);
+  phoneQuery.addEventListener?.("change", scheduleResize);
 
   root.dataset.audio = "enabled";
   root.dataset.audioState = "awaiting-gesture";

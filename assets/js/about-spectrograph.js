@@ -2,6 +2,7 @@
   "use strict";
 
   const DATA_URL = "/assets/data/profile-map.json";
+  const SVG_NS = "http://www.w3.org/2000/svg";
   const DATASET_ORDER = ["engineering", "interests"];
   const BAND_TONES = {
     "engineering:surfaces": "#65a8ff",
@@ -47,9 +48,9 @@
     }
   ];
   const MATURITY_LABELS = {
-    shipped: "Shipped work / public project",
-    published: "Published evidence",
-    "self-described": "Explicit public self-description"
+    shipped: "Project or repository evidence",
+    published: "First-person published note",
+    "self-described": "First-person public self-description"
   };
   const TREE_LAYOUT = {
     "engineering:surfaces": {
@@ -108,6 +109,7 @@
   const zoomOutput = root.querySelector("[data-tree-zoom-output]");
   const interactionToggle = root.querySelector("[data-tree-interaction-toggle]");
   const interactionLabel = root.querySelector("[data-tree-interaction-label]");
+  const treeGuide = root.querySelector("[data-tree-guide]");
   const resetViewButton = root.querySelector("[data-tree-reset]");
   const themeButton = root.querySelector("[data-about-theme-toggle]");
   const evidenceDetails = document.getElementById("profile-map-evidence");
@@ -116,17 +118,36 @@
   const mobileTreeInteraction = window.matchMedia("(max-width: 720px)");
   if (!bandsElement || !readoutElement || !statusElement || !stageElement || !evidenceDetails) return;
 
+  let motionPaused = false;
+  const motionButton = root.querySelector("[data-tree-motion-toggle]");
+  function syncMotionButton() {
+    if (!motionButton) return;
+    motionButton.setAttribute("aria-pressed", String(motionPaused));
+    motionButton.textContent = motionPaused ? "Resume" : "Pause";
+    motionButton.setAttribute("aria-label", motionPaused ? "Resume nebula rotation" : "Pause nebula rotation");
+  }
+  syncMotionButton();
+  motionButton?.addEventListener("click", () => {
+    motionPaused = !motionPaused;
+    syncMotionButton();
+    syncIdleRotation();
+  });
+
   let profile = null;
   let bands = [];
   let nodeIndex = new Map();
   let stageIsVisible = true;
   let scanTimer = 0;
   let treeScene = null;
+  let butterflyRenderer;
+  let butterflyCanvas;
   let popupReturnTarget = null;
   let rootMarkerElement = null;
   let evidenceBackdropElement = null;
   let sourcePanelOpen = false;
   let idleRotationFrame = 0;
+  let idleRotationTimer = 0;
+  let idleRotationStarted = false;
   let idleRotationTimestamp = 0;
   let fixedViewPhase = 0;
   let cameraInteractionUntil = 0;
@@ -139,11 +160,10 @@
   let treeInteractionLocked = mobileTreeInteraction.matches;
   let sourceTabsSequence = 0;
   let popupSettleTimer = 0;
-  const IDLE_ROTATION_DELAY = 2200;
+  const IDLE_ROTATION_DELAY = 250;
   const IDLE_ROTATION_SPEED = 0.000026;
-  const CANVAS_PIXEL_BUDGET = 600000;
+  const CANVAS_PIXEL_BUDGET = 2000000;
   const zoomMotionScale = () => Math.sqrt(Math.max(1, state.zoom));
-  const idleRotationFrameInterval = () => (mobileTreeInteraction.matches ? 72 : 60) / zoomMotionScale();
   const state = {
     scan: root.dataset.stellarDefault || "combined",
     bandId: null,
@@ -167,6 +187,19 @@
       month: "short",
       day: "numeric"
     }).format(parsed);
+  }
+
+  function sourceEvidenceType(source) {
+    const url = String(source?.url || "");
+    if (/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i.test(url)) {
+      return /\bmerged\b/i.test(String(source?.label || "")) ? "Merged contribution" : "Public contribution";
+    }
+    if (/github\.com\//i.test(url)) return "Public repository";
+    if (/play\.google\.com\/store\/apps|apps\.apple\.com\//i.test(url)) return "Public product listing";
+    if (/^\/blog\/case-study-/i.test(url)) return "First-person project note";
+    if (/^\/blog\//i.test(url)) return "First-person published note";
+    if (source?.kind === "self-described") return "First-person public profile";
+    return "Public portfolio page";
   }
 
   function normalizeProfile(data) {
@@ -302,7 +335,7 @@
     if (!source) return element("span", "stellar-spectrum__source-empty", `Missing source: ${ref}`);
     const link = element("a", "stellar-spectrum__source-link", source.label);
     link.href = source.url;
-    const details = [MATURITY_LABELS[source.kind] || source.kind, sourceDate(source)].filter(Boolean);
+    const details = [sourceEvidenceType(source), sourceDate(source)].filter(Boolean);
     if (details.length) link.setAttribute("aria-label", `${source.label}; ${details.join("; ")}`);
     return link;
   }
@@ -361,8 +394,9 @@
           const item = element("li");
           item.dataset.sourceRef = ref;
           item.append(sourceLink(ref));
-          const date = profile.evidence[ref] && sourceDate(profile.evidence[ref]);
-          if (date) item.append(document.createTextNode(` · ${date}`));
+          const source = profile.evidence[ref];
+          const details = source ? [sourceEvidenceType(source), sourceDate(source)].filter(Boolean) : [];
+          if (details.length) item.append(document.createTextNode(` · ${details.join(" · ")}`));
           list.append(item);
         });
         section.append(list);
@@ -419,6 +453,7 @@
         });
       });
 
+      installHorizontalCue(tabList);
       grid.prepend(tabList);
       activateTab(0);
     }
@@ -439,8 +474,26 @@
 
   function appendMeta(values) {
     const meta = element("div", "stellar-spectrum__readout-meta");
+    meta.tabIndex = 0;
+    meta.setAttribute("role", "group");
+    meta.setAttribute("aria-label", "Selected signal metadata. Scroll horizontally for every value.");
     values.filter(Boolean).forEach((value) => meta.append(element("span", "", value)));
+    installHorizontalCue(meta);
     readoutElement.append(meta);
+  }
+
+  function installHorizontalCue(rail) {
+    const cue = element("span", "stellar-spectrum__horizontal-cue", "→");
+    cue.setAttribute("aria-hidden", "true");
+    rail.append(cue);
+
+    const sync = () => {
+      const maximum = Math.max(0, rail.scrollWidth - rail.clientWidth);
+      rail.dataset.railOverflow = String(maximum > 2);
+      rail.dataset.railEnd = String(maximum <= 2 || rail.scrollLeft >= maximum - 2);
+    };
+    rail.addEventListener("scroll", sync, { passive: true });
+    window.requestAnimationFrame(sync);
   }
 
   function tokenSet(value) {
@@ -659,6 +712,10 @@
     button.setAttribute("aria-pressed", String(state.nodeId === node.id));
     button.setAttribute("aria-label", `${node.label}; ${MATURITY_LABELS[node.maturity] || node.maturity}; ${node.evidenceRefs.length} cited source${node.evidenceRefs.length === 1 ? "" : "s"}`);
     button.append(element("span", "stellar-spectrum__node-mark"), element("span", "stellar-spectrum__node-label", node.label));
+    button.addEventListener("pointerenter", () => noteCameraInteraction(60000));
+    button.addEventListener("pointerleave", () => noteCameraInteraction(250));
+    button.addEventListener("focus", () => noteCameraInteraction(60000));
+    button.addEventListener("blur", () => noteCameraInteraction(250));
     button.addEventListener("click", () => {
       const closing = state.nodeId === node.id;
       popupReturnTarget = { type: "node", id: node.id };
@@ -671,7 +728,8 @@
     button.addEventListener("keydown", (event) => {
       if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const buttons = Array.from(root.querySelectorAll(`[data-band-id="${band.id}"] .stellar-spectrum__node`));
+      const buttons = Array.from(root.querySelectorAll(`[data-band-id="${band.id}"] .stellar-spectrum__node`))
+        .filter((candidate) => !candidate.hidden);
       const currentIndex = buttons.indexOf(event.currentTarget);
       let nextIndex = currentIndex;
       if (event.key === "Home") nextIndex = 0;
@@ -723,48 +781,81 @@
   function noteCameraInteraction(delay = IDLE_ROTATION_DELAY) {
     cameraInteractionUntil = window.performance.now() + delay;
     if (root.dataset.treeMotion !== "paused") root.dataset.treeMotion = "paused";
+    syncIdleRotation();
   }
 
-  function runIdleRotation(timestamp) {
-    const canRotate = !reducedMotion.matches
+  function canRunIdleRotation() {
+    return idleRotationStarted && !motionPaused && !reducedMotion.matches
       && !document.hidden
       && stageIsVisible
       && !state.bandId
       && !sourcePanelOpen
-      && !cameraPointerActive
-      && timestamp >= cameraInteractionUntil;
+      && !cameraPointerActive;
+  }
 
-    if (canRotate) {
-      if (root.dataset.treeMotion !== "idle-rotation") root.dataset.treeMotion = "idle-rotation";
-      const elapsed = idleRotationTimestamp ? timestamp - idleRotationTimestamp : 0;
-      if (elapsed >= idleRotationFrameInterval()) {
-        const boundedElapsed = Math.min(100, elapsed);
-        const zoomAdjustedSpeed = IDLE_ROTATION_SPEED / zoomMotionScale();
-        root.style.setProperty("--stellar-idle-tween-duration", `${Math.ceil(idleRotationFrameInterval() * 1.35)}ms`);
-        idleRotationTimestamp = timestamp;
-        if (state.projection === "free") {
-          state.yaw = normalizeAngle(state.yaw + boundedElapsed * zoomAdjustedSpeed);
-          syncCameraControls();
-        } else {
-          fixedViewPhase += boundedElapsed * zoomAdjustedSpeed * 1.8;
-        }
-        drawTreeScene();
+  function stopIdleRotation() {
+    window.cancelAnimationFrame(idleRotationFrame);
+    window.clearTimeout(idleRotationTimer);
+    idleRotationFrame = 0;
+    idleRotationTimer = 0;
+    idleRotationTimestamp = 0;
+  }
+
+  function syncIdleRotation() {
+    const now = window.performance.now();
+    const delay = cameraInteractionUntil - now;
+    if (!canRunIdleRotation() || delay > 0) {
+      stopIdleRotation();
+      root.dataset.treeMotion = reducedMotion.matches ? "reduced" : "paused";
+      // Interactions need one wake-up after their cooldown, not a polling frame loop.
+      if (canRunIdleRotation() && delay > 0) {
+        idleRotationTimer = window.setTimeout(syncIdleRotation, delay);
       }
-    } else {
-      idleRotationTimestamp = timestamp;
-      const motionState = reducedMotion.matches ? "reduced" : "paused";
-      if (root.dataset.treeMotion !== motionState) {
-        root.dataset.treeMotion = motionState;
+      return;
+    }
+    if (idleRotationFrame) return;
+    window.clearTimeout(idleRotationTimer);
+    idleRotationTimer = 0;
+    idleRotationTimestamp = now;
+    idleRotationFrame = window.requestAnimationFrame(runIdleRotation);
+  }
+
+  function runIdleRotation(timestamp) {
+    idleRotationFrame = 0;
+    if (!canRunIdleRotation() || timestamp < cameraInteractionUntil) {
+      syncIdleRotation();
+      return;
+    }
+
+    if (root.dataset.treeMotion !== "idle-rotation") root.dataset.treeMotion = "idle-rotation";
+    const elapsed = timestamp - idleRotationTimestamp;
+    idleRotationTimestamp = timestamp;
+    // Follow the display clock; elapsed time keeps rotation speed independent of refresh rate.
+    if (elapsed > 0) {
+      const boundedElapsed = Math.min(100, elapsed);
+      const zoomAdjustedSpeed = IDLE_ROTATION_SPEED / zoomMotionScale();
+      if (state.projection === "free") {
+        state.yaw = normalizeAngle(state.yaw + boundedElapsed * zoomAdjustedSpeed);
+        syncCameraControls();
+      } else {
+        fixedViewPhase += boundedElapsed * zoomAdjustedSpeed * 1.8;
       }
+      drawTreeScene();
     }
     idleRotationFrame = window.requestAnimationFrame(runIdleRotation);
   }
 
   function startIdleRotation() {
-    if (idleRotationFrame) return;
-    idleRotationTimestamp = 0;
-    cameraInteractionUntil = window.performance.now() + 350;
-    idleRotationFrame = window.requestAnimationFrame(runIdleRotation);
+    if (!idleRotationStarted) {
+      idleRotationStarted = true;
+      cameraInteractionUntil = Math.max(cameraInteractionUntil, window.performance.now() + 350);
+    }
+    syncIdleRotation();
+  }
+
+  function syncIdleRotationMotion() {
+    syncIdleRotation();
+    if (reducedMotion.matches) drawTreeScene();
   }
 
   function syncTreeInteractionControl() {
@@ -1073,7 +1164,7 @@
     trigger.addEventListener("keydown", (event) => {
       if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const triggers = Array.from(root.querySelectorAll("[data-band-trigger]"));
+      const triggers = Array.from(root.querySelectorAll("[data-band-trigger]")).filter((button) => !button.hidden);
       const currentIndex = triggers.indexOf(event.currentTarget);
       let nextIndex = currentIndex;
       if (event.key === "Home") nextIndex = 0;
@@ -1092,11 +1183,13 @@
       const index = Math.min(path.points.length - 2, Math.floor(progress));
       const center = lerpPoint(path.points[index], path.points[index + 1], progress - index);
       const angle = random() * Math.PI * 2;
-      const radial = radius * Math.sqrt(random());
+      // Retain the original branches, tapering their clouds toward the tips.
+      const taper = 1.16 - (progress / (path.points.length - 1)) * 0.48;
+      const radial = radius * taper * Math.sqrt(random());
       const layerRoll = random();
       const layer = layerRoll < 0.14 ? "shadow" : layerRoll < 0.3 ? "haze" : layerRoll > 0.88 ? "rim" : "body";
-      const layerSize = layer === "haze" ? 1.7 : layer === "shadow" ? 1.18 : 1;
-      const layerAlpha = layer === "haze" ? 0.42 : layer === "rim" ? 0.5 : layer === "shadow" ? 0.86 : 1;
+      const layerSize = layer === "haze" ? 1.4 : layer === "shadow" ? 1.18 : 1;
+      const layerAlpha = layer === "haze" ? 0.42 : layer === "rim" ? 0.7 : layer === "shadow" ? 1.08 : 1;
       return {
         x: center.x + Math.cos(angle) * radial,
         y: center.y + Math.sin(angle) * radial * (0.52 + random() * 0.5),
@@ -1112,10 +1205,82 @@
     });
   }
 
+  // Bipolar shells occupy real XYZ space: broad hollow lobes, curled ribs,
+  // inner blue gas, and a luminous waist. Reuse the original soft cloud sprites.
+  function butterflyCloudParticles() {
+    const random = randomFromSeed(hashSeed("butterfly-nebula-v1"));
+    const particles = [];
+    for (const side of [-1, 1]) {
+      for (let index = 0; index < 2300; index += 1) {
+        const t = Math.pow(random(), 0.8);
+        const angle = random() * Math.PI * 2;
+        const rib = Math.sin(angle * 7 + t * 8) * 0.16 + Math.sin(angle * 13 - t * 12) * 0.07;
+        const flare = Math.pow(Math.sin(t * Math.PI * 0.68), 0.85) * 4.8;
+        const shell = random() > 0.22;
+        const radius = flare * (shell ? 0.87 + random() * 0.18 + rib : Math.sqrt(random()) * 0.8);
+        const along = side * t * (side > 0 ? 11.7 : 10.7) * (1 + Math.sin(angle * 3 + side * 2) * t * 0.09);
+        const across = Math.cos(angle + t * 0.32) * radius;
+        const depth = Math.sin(angle + t * 0.32) * radius;
+        const warm = shell && Math.sin(angle * 3 + t * 8) > -0.3;
+        const color = warm ? (index % 3 ? "#eaa66e" : "#c65a48") : index % 3 ? "#7ca9e0" : "#aa97e5";
+        const taper = Math.min(1, (1 - t) * (3.6 + Math.sin(angle * 3 + side) * 1.3));
+        particles.push({
+          x: along * 0.88 - across * 0.48,
+          y: 0.6 + along * 0.48 + across * 0.88,
+          z: depth + side * Math.sin(t * 3) * 0.8,
+          size: (shell ? 0.21 : 0.29) * (0.6 + random() * 0.9),
+          alpha: (shell ? 0.09 : 0.038) * (0.5 + random() * 0.6) * taper,
+          aspect: 0.65 + random() * 0.7,
+          rotation: angle + t,
+          variant: Math.floor(random() * 5),
+          layer: !shell ? "haze" : index % 11 === 0 ? "shadow" : index % 5 === 0 ? "rim" : "body",
+          color
+        });
+      }
+    }
+    // Narrow, continuous filaments give the broad gas a second scale of detail.
+    // Each filament curls around a lobe in XYZ rather than drawing screen lines.
+    for (const side of [-1, 1]) {
+      for (let ribIndex = 0; ribIndex < 18; ribIndex += 1) {
+        const phase = random() * Math.PI * 2;
+        const extent = 0.68 + random() * 0.28;
+        for (let step = 0; step < 72; step += 1) {
+          const t = 0.06 + step / 72 * extent;
+          const angle = phase + t * 0.7 + Math.sin(t * 11 + phase) * 0.09;
+          const flare = Math.pow(Math.sin(t * Math.PI * 0.68), 0.85) * 4.8;
+          const radius = flare * (0.94 + Math.sin(angle * 7 + t * 8) * 0.16 + Math.sin(angle * 13 - t * 12) * 0.07);
+          const along = side * t * (side > 0 ? 11.7 : 10.7) * (1 + Math.sin(angle * 3 + side * 2) * t * 0.09);
+          const across = Math.cos(angle + t * 0.32) * radius;
+          const depth = Math.sin(angle + t * 0.32) * radius;
+          particles.push({x:along*.88-across*.48,y:.6+along*.48+across*.88,z:depth+side*Math.sin(t*3)*.8,
+            size:.055+random()*.025,alpha:.11*Math.sin(step/72*Math.PI),aspect:.55,rotation:angle+t,
+            variant:ribIndex%5,layer:"rim",color:ribIndex%3 ? "#91bddd" : "#e4b484"});
+        }
+      }
+    }
+    for (let index = 0; index < 90; index += 1) {
+      const angle = random() * Math.PI * 2;
+      const radius = Math.sqrt(random()) * 0.7;
+      particles.push({x:Math.cos(angle)*radius,y:0.6+Math.sin(angle)*radius,z:(random()-.5)*1.1,
+        size:0.1+random()*.12,alpha:.09,aspect:1,rotation:angle,variant:index%5,layer:"rim",color:"#dce8ff"});
+    }
+    return particles;
+  }
+
   function buildTreeGeometry(visibleBands) {
-    const rootPoint = worldPoint({ x: 500, y: 752, z: 0 });
-    const engineeringJunction = worldPoint(state.scan === "combined" ? { x: 374, y: 655, z: 105 } : { x: 500, y: 655, z: 105 });
-    const interestsJunction = worldPoint(state.scan === "combined" ? { x: 626, y: 655, z: -92 } : { x: 500, y: 655, z: -92 });
+    const rootPoint = { x: 0, y: 0, z: 0 };
+    const engineeringJunction = { x: -1.5, y: -1.2, z: .5 };
+    const interestsJunction = { x: 1.5, y: 1.2, z: -.5 };
+    const lobeAnchors = {
+      "engineering:surfaces": [-2.3,-4.6,.5],
+      "engineering:languages": [-4.3,-2.6,-.8],
+      "engineering:craft": [-2.5,-1.7,1.2],
+      "engineering:delivery": [-.9,-3.4,-1],
+      "interests:place": [2.2,1.8,.6],
+      "interests:observation": [4.1,3.6,-.7],
+      "interests:reflection": [2.1,5.1,1],
+      "interests:building": [.6,3.4,-1]
+    };
     const paths = [];
     const controlPoints = new Map([["root", rootPoint]]);
     const pointByNode = new Map();
@@ -1135,7 +1300,8 @@
     visibleBands.forEach((band, bandIndex) => {
       const layout = TREE_LAYOUT[band.id];
       if (!layout || layout.leaves.length !== band.nodes.length) return;
-      const anchor = worldPoint(layout.anchor, band.datasetKey);
+      const [x,y,z] = lobeAnchors[band.id];
+      const anchor = { x: x * 1.32, y: y * 1.18, z: z * 1.3 };
       const junction = band.datasetKey === "engineering" ? engineeringJunction : interestsJunction;
       controlPoints.set(`band:${band.id}`, anchor);
       addPath(
@@ -1148,7 +1314,12 @@
       );
 
       band.nodes.forEach((node, nodeIndexInBand) => {
-        const point = worldPoint(layout.leaves[nodeIndexInBand], band.datasetKey);
+        const angle = nodeIndexInBand / band.nodes.length * Math.PI * 2 + .4;
+        const point = {
+          x: anchor.x + Math.cos(angle) * (band.nodes.length > 4 ? 1.7 : 1.35),
+          y: anchor.y + Math.sin(angle) * 1.4,
+          z: anchor.z + Math.sin(angle * 2) * .85
+        };
         pointByNode.set(node.id, point);
         controlPoints.set(`node:${node.id}`, point);
         addPath(
@@ -1174,15 +1345,7 @@
       addPath("filament", `edge:${edge.id}`, curveBetween(source, target, 0.12, 0.34, 18), active ? "#d5e9ff" : "#6c8fb5", active ? 0.018 : 0.008, active ? 0.62 : 0.045, edge.maturity);
     }));
 
-    const cloudParticles = [];
-    paths.filter((path) => path.kind !== "filament").forEach((path) => {
-      const specification = path.kind === "trunk"
-        ? { count: 220, radius: 0.72, size: 0.19, alpha: 0.115 }
-        : path.kind === "limb"
-          ? { count: 125, radius: 0.54, size: 0.16, alpha: 0.095 }
-          : { count: 25, radius: 0.27, size: 0.09, alpha: 0.072 };
-      cloudParticles.push(...pathParticles(path, specification.count, specification.radius, specification.size, specification.alpha, path.id));
-    });
+    const cloudParticles = butterflyCloudParticles();
 
     const random = randomFromSeed(hashSeed(`stars:${state.scan}`));
     const stars = Array.from({ length: 260 }, (_, index) => ({
@@ -1236,7 +1399,7 @@
   function projectTreePoint(point, width, height, offsetX = 0, offsetY = 0, originY = height * 0.5) {
     const rotated = rotateTreePoint(point);
     const cameraDistance = 12.5;
-    const baseScale = Math.min(width / 8.6, height / 15.5) * state.zoom;
+    const baseScale = Math.min(width / 8.6, height / 18.5) * state.zoom;
     const perspective = clamp(cameraDistance / (cameraDistance - rotated.z), 0.48, 1.75);
     return {
       x: offsetX + width * 0.5 + rotated.x * baseScale * perspective,
@@ -1319,13 +1482,157 @@
   function sizeTreeCanvasSurface(canvas, viewport) {
     const opening = root.querySelector(".about-opening") || document.querySelector(".about-opening");
     if (!opening) return;
-    const openingBounds = opening.getBoundingClientRect();
-    const viewportBounds = viewport.getBoundingClientRect();
-    const lowerOverflow = Math.max(window.innerHeight, viewportBounds.height * 0.75);
-    canvas.style.left = `${-viewportBounds.left}px`;
-    canvas.style.top = `${openingBounds.top - viewportBounds.top}px`;
+    // Arrival animations transform the main and stage. Their visual bounds
+    // are temporary; cached canvas offsets must use the resting layout instead.
+    const layoutPosition = (element) => {
+      let left = 0;
+      let top = 0;
+      for (let current = element; current; current = current.offsetParent) {
+        left += current.offsetLeft;
+        top += current.offsetTop;
+      }
+      return { left, top };
+    };
+    const openingPosition = layoutPosition(opening);
+    const viewportPosition = layoutPosition(viewport);
+    const upperOverflow = Math.max(window.innerHeight, viewport.clientHeight * 0.75);
+    const lowerOverflow = upperOverflow;
+    canvas.style.left = `${-viewportPosition.left}px`;
+    canvas.style.top = `${openingPosition.top - viewportPosition.top - upperOverflow}px`;
     canvas.style.width = `${Math.max(1, document.documentElement.clientWidth)}px`;
-    canvas.style.height = `${Math.max(openingBounds.height, viewportBounds.height, 1) + lowerOverflow}px`;
+    canvas.style.height = `${Math.max(opening.offsetHeight, viewport.clientHeight, 1) + upperOverflow + lowerOverflow}px`;
+  }
+
+  // Keep stars on their actual projected branches; only nudge the text.
+  function arrangeTreeLabels(projected, width, height) {
+    const { controls, leaderLayer } = treeScene;
+    leaderLayer.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const compactLayout = mobileTreeInteraction.matches;
+    const minimumLabelY = compactLayout ? 32 : 94;
+    width = Math.max(180, width - 76);
+    const occupied = [];
+    // Measure once per layout, before writing any label positions. Reading a
+    // branch's size after moving the preceding branch forces layout per branch.
+    treeScene.labelSizes ||= new Map();
+    for (const [key, point] of projected) {
+      if (!point.visible || treeScene.labelSizes.has(key)) continue;
+      const control = controls.get(key);
+      const target = key.startsWith("node:")
+        ? control.querySelector(".stellar-spectrum__node-label") : control;
+      treeScene.labelSizes.set(key, { w: target.offsetWidth, h: target.offsetHeight });
+    }
+    treeScene.leaderLines ||= [];
+    let leaderCount = 0;
+    for (const [key, point] of projected) {
+      if (key.startsWith("node:") || !point.visible) continue;
+      const control = controls.get(key);
+      const { w, h } = treeScene.labelSizes.get(key);
+      const originX = clamp(point.x - w / 2, 4, Math.max(4, width - w - 4));
+      const originY = clamp(point.y - h / 2, minimumLabelY, height - h - 8);
+      let best;
+      branchPlacement: for (const dx of [0, -w - 8, w + 8]) {
+        for (const dy of [0, -h - 8, h + 8, -2 * (h + 8), 2 * (h + 8)]) {
+          const x = clamp(originX + dx, 4, Math.max(4, width - w - 4));
+          const y = clamp(originY + dy, minimumLabelY, height - h - 8);
+          const overlap = occupied.reduce((total, box) => total
+            + Math.max(0, Math.min(x + w + 4, box.x + box.w) - Math.max(x - 4, box.x))
+            * Math.max(0, Math.min(y + h + 4, box.y + box.h) - Math.max(y - 4, box.y)), 0);
+          const score = overlap * 100 + Math.hypot(dx, dy);
+          if (!best || score < best.score) best = { x, y, score };
+          if (score === 0) break branchPlacement;
+        }
+      }
+      const { x, y } = best;
+      control.style.left = `${x + w / 2}px`;
+      control.style.top = `${y + h / 2}px`;
+      delete control.dataset.treeEdge;
+      // Popup anchors use the same small displacement as the branch control.
+      projected.set(key, { ...point, x: x + w / 2, y: y + h / 2 });
+      occupied.push({ x, y, w, h });
+    }
+    const nodes = [...projected].filter(([key, point]) => key.startsWith("node:") && point.visible)
+      .sort((a, b) => {
+        if (compactLayout) {
+          // Place multiline labels before small ones fragment the free space.
+          const first = treeScene.labelSizes.get(a[0]);
+          const second = treeScene.labelSizes.get(b[0]);
+          return second.h - first.h || second.w - first.w || a[1].y - b[1].y;
+        }
+        return a[1].y - b[1].y;
+      });
+    for (const [key, point] of nodes) {
+      const control = controls.get(key);
+      const label = control.querySelector(".stellar-spectrum__node-label");
+      const { w, h } = treeScene.labelSizes.get(key);
+      let best;
+      // Try the nearest free edges of placed labels instead of stopping at a
+      // fixed 90px radius, which leaves dense branches overlapping on phones.
+      const originY = point.y - h / 2;
+      const candidates = [...new Set([
+        originY,
+        ...occupied.flatMap((box) => [box.y - h - 8, box.y + box.h + 8])
+      ].map((y) => clamp(y, minimumLabelY, height - h - 8)))]
+        .sort((first, second) => Math.abs(first - originY) - Math.abs(second - originY));
+      nodePlacement: for (const y of candidates) {
+        for (const side of [1, -1]) {
+          const x = clamp(point.x + (side === 1 ? 16 : -w - 16), 4, Math.max(4, width - w - 4));
+          const overlap = occupied.reduce((total, box) => total
+            + Math.max(0, Math.min(x + w + 3, box.x + box.w) - Math.max(x - 3, box.x))
+            * Math.max(0, Math.min(y + h + 3, box.y + box.h) - Math.max(y - 3, box.y)), 0);
+          const score = overlap * 100 + Math.abs(y - originY) + (side === -1 ? 3 : 0);
+          if (!best || score < best.score) best = { x, y, w, h, score, overlap };
+          if (overlap === 0) break nodePlacement;
+        }
+      }
+      // Dense mobile branches can fill both sides of a star. Search nearby
+      // horizontal label edges too, while keeping the star itself in place.
+      if (best.overlap > 0) {
+        const originX = point.x + 16;
+        const horizontalCandidates = [...new Set([
+          originX,
+          point.x - w - 16,
+          4,
+          width - w - 4,
+          ...occupied.flatMap((box) => [box.x - w - 8, box.x + box.w + 8])
+        ].map((x) => clamp(x, 4, Math.max(4, width - w - 4))))]
+          .sort((first, second) => Math.abs(first - originX) - Math.abs(second - originX));
+        horizontalPlacement: for (const y of candidates) {
+          for (const x of horizontalCandidates) {
+            let overlap = 0;
+            for (const box of occupied) {
+              overlap += Math.max(0, Math.min(x + w + 3, box.x + box.w) - Math.max(x - 3, box.x))
+                * Math.max(0, Math.min(y + h + 3, box.y + box.h) - Math.max(y - 3, box.y));
+              if (overlap > best.overlap) break;
+            }
+            const score = overlap * 100 + Math.hypot(x - originX, y - originY);
+            if (overlap < best.overlap || (overlap === best.overlap && score < best.score)) {
+              best = { x, y, w, h, score, overlap };
+            }
+            if (overlap === 0) break horizontalPlacement;
+          }
+        }
+      }
+      occupied.push(best);
+      label.style.setProperty("--label-x", `${best.x - point.x}px`);
+      label.style.setProperty("--label-y", `${best.y + h / 2 - point.y}px`);
+      if (Math.abs(best.y + h / 2 - point.y) > 12
+        || Math.min(Math.abs(best.x - point.x), Math.abs(best.x + w - point.x)) > 20) {
+        let line = treeScene.leaderLines[leaderCount++];
+        if (!line) {
+          line = document.createElementNS(SVG_NS, "line");
+          treeScene.leaderLines.push(line);
+          leaderLayer.append(line);
+        }
+        line.removeAttribute("display");
+        line.setAttribute("x1", point.x);
+        line.setAttribute("y1", point.y);
+        line.setAttribute("x2", clamp(point.x, best.x, best.x + w));
+        line.setAttribute("y2", best.y + h / 2);
+      }
+    }
+    for (let index = leaderCount; index < treeScene.leaderLines.length; index++) {
+      treeScene.leaderLines[index].setAttribute("display", "none");
+    }
   }
 
   function drawTreeScene() {
@@ -1357,7 +1664,7 @@
     } = measurements;
     const requestedPixelRatio = Math.min(2, window.devicePixelRatio || 1);
     const pixelRatio = Math.min(requestedPixelRatio, Math.sqrt(CANVAS_PIXEL_BUDGET / (width * height)));
-    const sceneOriginY = sceneWidth <= 720 ? sceneHeight * 0.38 : sceneHeight * 0.5;
+    const sceneOriginY = sceneWidth <= 720 ? sceneHeight * 0.52 : sceneHeight * 0.5;
     const projectCanvasPoint = (point) => projectTreePoint(point, sceneWidth, sceneHeight, canvasOffsetX, canvasOffsetY, sceneOriginY);
     const projectControlPoint = (point) => projectTreePoint(point, sceneWidth, sceneHeight, controlsOffsetX, controlsOffsetY, sceneOriginY);
     if (canvas.width !== Math.round(width * pixelRatio) || canvas.height !== Math.round(height * pixelRatio)) {
@@ -1366,13 +1673,29 @@
     }
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     context.clearRect(0, 0, width, height);
+    context.globalAlpha = 1;
+    context.globalCompositeOperation = "source-over";
 
+    if (butterflyRenderer === undefined) {
+      butterflyCanvas = document.createElement("canvas");
+      butterflyCanvas.addEventListener("butterflyready", () => drawTreeScene(), { once: true });
+      butterflyRenderer = window.createAboutButterflyField?.(butterflyCanvas) || null;
+    }
+    const axes = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }]
+      .flatMap((axis) => { const rotated = rotateTreePoint(axis); return [rotated.x, rotated.y, rotated.z]; });
+    const butterflyReady = butterflyRenderer?.draw({
+      width, height,centerX:canvasOffsetX+sceneWidth*.5,centerY:canvasOffsetY+sceneOriginY,
+      baseScale:Math.min(sceneWidth/8.6,sceneHeight/18.5)*state.zoom*1.25,axes,
+      lightTheme:document.documentElement.dataset.aboutTheme === "light"
+    });
+    if (butterflyReady) context.drawImage(butterflyCanvas,0,0,width,height);
+    root.dataset.treeMaterial = butterflyReady ? "butterfly-raymarched-volume" : "procedural";
     const drawables = [];
     geometry.stars.forEach((star) => {
       const projected = projectCanvasPoint(star);
       if (projected.visible) drawables.push({ type: "star", projected, star, depth: projected.depth - 8 });
     });
-    geometry.cloudParticles.forEach((particle) => {
+    (butterflyReady ? [] : geometry.cloudParticles).forEach((particle) => {
       const projected = projectCanvasPoint(particle);
       if (projected.visible) drawables.push({ type: "cloud", projected, particle, depth: projected.depth });
     });
@@ -1405,9 +1728,9 @@
         context.arc(drawable.projected.x, drawable.projected.y, radius, 0, Math.PI * 2);
         context.fill();
       } else if (drawable.type === "cloud") {
-        const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 15.5) * state.zoom;
+        const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
         const size = clamp(drawable.particle.size * baseScale * drawable.projected.scale * 3.8, 6, 108);
-        context.globalAlpha = drawable.particle.alpha;
+        context.globalAlpha = Math.min(1, drawable.particle.alpha * 1.18);
         context.globalCompositeOperation = drawable.particle.layer === "rim" ? "screen" : "source-over";
         context.save();
         context.translate(drawable.projected.x, drawable.projected.y);
@@ -1418,8 +1741,8 @@
         context.globalCompositeOperation = "source-over";
       } else {
         const { path, first, last } = drawable;
-        const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 15.5) * state.zoom;
-        context.globalAlpha = path.kind === "filament" ? path.alpha : path.alpha * 0.11;
+        const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
+        context.globalAlpha = path.kind === "filament" ? path.alpha * 0.5 : path.alpha * 0.015;
         context.strokeStyle = path.color;
         context.lineWidth = clamp(path.width * baseScale * ((first.scale + last.scale) / 2) * 0.58, 0.35, path.kind === "trunk" ? 2.8 : path.kind === "limb" ? 1.9 : 1.05);
         context.setLineDash(path.maturity === "shipped" ? [] : path.maturity === "published" ? [5, 6] : [2, 7]);
@@ -1449,6 +1772,7 @@
       if (visibleX < 88) control.dataset.treeEdge = "left";
       else if (visibleX > sceneWidth - 88) control.dataset.treeEdge = "right";
     });
+    arrangeTreeLabels(projectedControls, sceneWidth, sceneHeight);
     treeScene.projectedControls = projectedControls;
     viewport.dataset.treeYaw = state.yaw.toFixed(3);
     viewport.dataset.treePitch = state.pitch.toFixed(3);
@@ -1493,6 +1817,35 @@
       top: anchorY - targetHeight / 2,
       bottom: anchorY + targetHeight / 2
     };
+    const protectedRects = state.bandId
+      ? [...root.querySelectorAll(`[data-band-id="${state.bandId}"] [data-node-id]`)]
+        .filter((control) => !control.hidden)
+        .map((control) => {
+          const bounds = control.getBoundingClientRect();
+          return {
+            left: bounds.left - stageBounds.left,
+            right: bounds.right - stageBounds.left,
+            top: bounds.top - stageBounds.top,
+            bottom: bounds.bottom - stageBounds.top
+          };
+        })
+      : [];
+    const toolbar = root.querySelector(".stellar-tree__toolbar");
+    if (toolbar) {
+      const bounds = toolbar.getBoundingClientRect();
+      if (bounds.width && bounds.height) protectedRects.push({
+        left: bounds.left - stageBounds.left - 8,
+        right: bounds.right - stageBounds.left + 8,
+        top: bounds.top - stageBounds.top - 8,
+        bottom: bounds.bottom - stageBounds.top + 8
+      });
+    }
+    const protectedExtent = protectedRects.length ? {
+      left: Math.min(...protectedRects.map((bounds) => bounds.left)),
+      right: Math.max(...protectedRects.map((bounds) => bounds.right)),
+      top: Math.min(...protectedRects.map((bounds) => bounds.top)),
+      bottom: Math.max(...protectedRects.map((bounds) => bounds.bottom))
+    } : null;
     const maxLeft = Math.max(inset, stageWidth - popupWidth - inset);
     const minTop = Math.max(inset, viewportTop);
     const maxTop = Math.max(minTop, Math.min(stageHeight - popupHeight - inset, viewportBottom - popupHeight));
@@ -1500,7 +1853,13 @@
       { placement: "right", left: targetRect.right + gap, top: anchorY - popupHeight * 0.28 },
       { placement: "left", left: targetRect.left - popupWidth - gap, top: anchorY - popupHeight * 0.28 },
       { placement: "below", left: anchorX - popupWidth / 2, top: targetRect.bottom + gap },
-      { placement: "above", left: anchorX - popupWidth / 2, top: targetRect.top - popupHeight - gap }
+      { placement: "above", left: anchorX - popupWidth / 2, top: targetRect.top - popupHeight - gap },
+      ...(protectedExtent ? [
+        { placement: "signals-right", left: protectedExtent.right + gap, top: anchorY - popupHeight * 0.28 },
+        { placement: "signals-left", left: protectedExtent.left - popupWidth - gap, top: anchorY - popupHeight * 0.28 },
+        { placement: "signals-below", left: anchorX - popupWidth / 2, top: protectedExtent.bottom + gap },
+        { placement: "signals-above", left: anchorX - popupWidth / 2, top: protectedExtent.top - popupHeight - gap }
+      ] : [])
     ].map((candidate) => {
       const left = clamp(candidate.left, inset, maxLeft);
       const top = clamp(candidate.top, minTop, maxTop);
@@ -1509,10 +1868,17 @@
       const overlapWidth = Math.max(0, Math.min(right, targetRect.right) - Math.max(left, targetRect.left));
       const overlapHeight = Math.max(0, Math.min(bottom, targetRect.bottom) - Math.max(top, targetRect.top));
       const overlap = overlapWidth * overlapHeight;
+      const protectedOverlap = protectedRects.reduce((total, bounds) => {
+        const width = Math.max(0, Math.min(right, bounds.right) - Math.max(left, bounds.left));
+        const height = Math.max(0, Math.min(bottom, bounds.bottom) - Math.max(top, bounds.top));
+        return total + width * height;
+      }, 0);
       const horizontalDistance = Math.max(targetRect.left - right, left - targetRect.right, 0);
       const verticalDistance = Math.max(targetRect.top - bottom, top - targetRect.bottom, 0);
-      return { ...candidate, left, top, overlap, distance: Math.hypot(horizontalDistance, verticalDistance) };
-    }).sort((first, second) => first.overlap - second.overlap || first.distance - second.distance);
+      return { ...candidate, left, top, overlap, protectedOverlap, distance: Math.hypot(horizontalDistance, verticalDistance) };
+    }).sort((first, second) => first.protectedOverlap - second.protectedOverlap
+      || first.overlap - second.overlap
+      || first.distance - second.distance);
     const position = candidates[0];
     readoutElement.style.setProperty("--popup-left", `${position.left}px`);
     readoutElement.style.setProperty("--popup-top", `${position.top}px`);
@@ -1671,28 +2037,30 @@
   function renderBands() {
     treeScene?.resizeObserver?.disconnect();
     treeScene = null;
+    root.dataset.treeFocus = state.bandId ? "branch" : "overview";
     bandsElement.replaceChildren();
     const visibleBands = bandsForMode(state.scan);
     const viewport = element("div", "stellar-tree__viewport");
     const canvas = element("canvas", "stellar-tree__canvas");
     canvas.setAttribute("aria-hidden", "true");
     canvas.tabIndex = -1;
+    const leaderLayer = document.createElementNS(SVG_NS, "svg");
+    leaderLayer.classList.add("stellar-tree__leader-layer");
+    leaderLayer.setAttribute("aria-hidden", "true");
+    leaderLayer.setAttribute("focusable", "false");
     const controlsLayer = element("div", "stellar-tree__controls-layer");
     const controls = new Map();
 
     visibleBands.forEach((band, bandIndex) => {
       const layout = TREE_LAYOUT[band.id];
       if (!layout || layout.leaves.length !== band.nodes.length) return;
-      const branch = element("section", "stellar-tree__branch");
+      const branch = element("div", "stellar-tree__branch");
       branch.dataset.bandId = band.id;
-      branch.setAttribute("role", "treeitem");
-      branch.setAttribute("aria-selected", String(state.bandId === band.id));
       branch.style.setProperty("--band-tone", band.tone);
       const branchButton = treeBranchButton(band);
       controls.set(`band:${band.id}`, branchButton);
       branch.append(branchButton);
       const signals = element("div", "stellar-tree__signals");
-      signals.setAttribute("role", "group");
       band.nodes.forEach((node, nodeIndexInBand) => {
         const button = nodeButton(band, node);
         button.classList.add("stellar-tree__signal");
@@ -1707,7 +2075,6 @@
     const rootMarker = element("button", "stellar-tree__root");
     rootMarker.type = "button";
     rootMarker.setAttribute("aria-controls", evidenceDetails.id);
-    rootMarker.setAttribute("aria-label", "Open sources and map key");
     rootMarker.innerHTML = "<strong>AC</strong><span>sources</span>";
     rootMarker.addEventListener("click", () => {
       setEvidenceOpen(!sourcePanelOpen, { focus: !sourcePanelOpen });
@@ -1716,7 +2083,7 @@
     syncEvidenceTrigger();
     controls.set("root", rootMarker);
     controlsLayer.append(rootMarker);
-    viewport.append(canvas, controlsLayer);
+    viewport.append(canvas, leaderLayer, controlsLayer);
     bandsElement.append(viewport);
 
     const context = canvas.getContext("2d", { alpha: true });
@@ -1725,11 +2092,13 @@
     const resizeObserver = "ResizeObserver" in window ? new ResizeObserver(() => {
       if (!treeScene || treeScene.viewport !== viewport) return;
       treeScene.measurements = null;
+      treeScene.labelSizes = null;
       drawTreeScene();
     }) : null;
     treeScene = {
       viewport,
       canvas,
+      leaderLayer,
       controlsLayer,
       context,
       controls,
@@ -1739,6 +2108,11 @@
       resizeObserver
     };
     resizeObserver?.observe(viewport);
+    document.fonts?.ready.then(() => {
+      if (treeScene?.viewport !== viewport) return;
+      treeScene.labelSizes = null;
+      drawTreeScene();
+    });
     bindTreeRotation(canvas);
     drawTreeScene();
   }
@@ -1755,17 +2129,41 @@
     if (selected) detail += ` · ${selected.node.label}`;
     else if (state.bandId) detail += ` · ${bandForId(state.bandId).axis.label}`;
     statusElement.textContent = `[scan: ${detail}]`;
+    if (treeGuide) {
+      const focusedBand = state.bandId && bandForId(state.bandId);
+      treeGuide.textContent = focusedBand
+        ? `${focusedBand.axis.label} · Select a star to explore its sources`
+        : `Drag to explore · Select a star or branch`;
+    }
   }
 
   function restoreFocus(options) {
     if (!options || !options.focus) return;
+    const focus = (target) => {
+      if (!target) return;
+      if (options.preventFocusScroll) target.focus({ preventScroll: true });
+      else target.focus();
+    };
     window.requestAnimationFrame(() => {
       if (options.focus === "node" && (options.focusId || state.nodeId)) {
-        root.querySelector(`[data-node-id="${options.focusId || state.nodeId}"]`)?.focus();
+        const nodeId = options.focusId || state.nodeId;
+        const nodeControl = root.querySelector(`[data-node-id="${nodeId}"]`);
+        if (nodeControl && !nodeControl.hidden) {
+          focus(nodeControl);
+          return;
+        }
+        const parentBandId = nodeIndex.get(nodeId)?.bandId;
+        const parentBandControl = parentBandId
+          ? root.querySelector(`[data-band-trigger="${parentBandId}"]`)
+          : null;
+        if (parentBandControl && !parentBandControl.hidden) focus(parentBandControl);
+        else focus(stageElement);
       } else if (options.focus === "band" && options.focusId) {
-        root.querySelector(`[data-band-trigger="${options.focusId}"]`)?.focus();
+        const bandControl = root.querySelector(`[data-band-trigger="${options.focusId}"]`);
+        if (bandControl && !bandControl.hidden) focus(bandControl);
+        else focus(stageElement);
       } else if (options.focus === "popup") {
-        readoutElement.querySelector(".stellar-tree__popup-close")?.focus();
+        focus(readoutElement.querySelector(".stellar-tree__popup-close"));
       }
     });
   }
@@ -1781,6 +2179,15 @@
     render(restore ? { focus: returnTarget.type, focusId: returnTarget.id } : {});
   }
 
+  function clearTreeSelection() {
+    if (!state.bandId && !state.nodeId) return;
+    state.bandId = null;
+    state.nodeId = null;
+    popupReturnTarget = null;
+    writeLocationState();
+    render();
+  }
+
   function render(options = {}) {
     syncPageLens();
     syncCameraControls();
@@ -1792,6 +2199,7 @@
     window.requestAnimationFrame(positionPopup);
     window.clearTimeout(popupSettleTimer);
     popupSettleTimer = window.setTimeout(positionPopup, 220);
+    syncIdleRotation();
   }
 
   function updateProjectionControls() {
@@ -1957,9 +2365,9 @@
       if (sourcePanelOpen && !target.closest(".profile-map-evidence--tree-panel, .stellar-tree__root")) {
         setEvidenceOpen(false);
       }
-      if (!state.bandId) return;
-      if (target.closest("[data-stellar-readout], [data-band-trigger], [data-node-id]")) return;
-      closePopup();
+      if (!state.bandId || !target.closest("#stellar-spectrum-panel")) return;
+      if (target.closest("[data-stellar-readout], [data-band-trigger], [data-node-id], .stellar-tree__toolbar, .stellar-tree__root")) return;
+      clearTreeSelection();
     }, true);
   }
 
@@ -1971,6 +2379,7 @@
         window.clearTimeout(scanTimer);
         stageElement.classList.remove("is-scanning");
       }
+      syncIdleRotation();
     }, { rootMargin: "120px 0px" });
     observer.observe(stageElement);
   }
@@ -1986,6 +2395,7 @@
       bindTreeInteractionControl();
       bindProjectionControls();
       bindReducedMotionZoom();
+      reducedMotion.addEventListener?.("change", syncIdleRotationMotion);
       bindCameraKeyboard();
       bindThemeControl();
       bindEscapeControl();
@@ -2001,11 +2411,13 @@
         readLocationState();
         render();
       });
+      window.addEventListener("pagehide", stopIdleRotation);
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
           window.clearTimeout(scanTimer);
           stageElement.classList.remove("is-scanning");
         }
+        syncIdleRotation();
       });
       root.classList.add("stellar-spectrum--enhanced");
       stageElement.hidden = false;

@@ -2,6 +2,7 @@
   "use strict";
 
   const BOOKMARKS_KEY = "ac.blog.bookmarks.v1";
+  const LEGACY_BOOKMARKS_KEYS = Object.freeze(["ac_blog_bookmarks_v1"]);
 
   const elements = {
     canvas: document.getElementById("galaxy-sky"),
@@ -29,6 +30,13 @@
 
   if (Object.values(elements).some((element) => !element)) return;
 
+  // Optional on the production Logs page: case studies get their own list and
+  // a curated "Start here" band sits above the archive. Experiments omit both.
+  const caseStudyList = document.getElementById("galaxy-case-studies");
+  const featuredBand = document.getElementById("galaxy-featured");
+  const entryLists = [elements.list, caseStudyList].filter(Boolean);
+  const entryHeadingTag = elements.list.closest("[data-galaxy-group]") ? "h4" : "h3";
+
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const mobileLayout = window.matchMedia("(max-width: 760px)");
   const categoryColors = Object.freeze({
@@ -46,54 +54,110 @@
     radiusY: 0.43,
     twist: 5.65
   });
-  const state = { category: "all", query: "", selected: "" };
+  const state = { category: "all", query: "", savedOnly: false, selected: "" };
   const nodeElements = new Map();
   const entryElements = new Map();
+  const observedEntryImages = new WeakSet();
   let bookmarks = new Set();
   let posts = [];
   let lastSelectedNode = null;
   let choreographyTimer = 0;
+  let focusFrame = 0;
   let focusTimer = 0;
+  let focusFrameGeneration = 0;
   let hasRendered = false;
+  let layoutFrame = 0;
   let layoutTimer = 0;
   let searchTimer = 0;
 
   const canvasState = {
     animationFrame: 0,
+    budget: null,
     context: elements.canvas.getContext("2d", { alpha: true }),
     companionParticles: [],
     dpr: 1,
     field: { centerX: 0, centerY: 0, radiusX: 0, radiusY: 0 },
     height: 0,
-    impactParticles: [],
-    lastFrame: 0,
-    merger: { duration: 0, from: 0, progress: 0, startedAt: 0, target: 0 },
+    intersectsViewport: true,
+    merger: { progress: 0, target: 0, signature: "", encounter: null, sprites: [] },
+    lastDraw: 0,
+    elapsed: 0,
+    lastOrbitLayout: 0,
+    lastOrbitFocus: 0,
+    paused: false,
     mergerOffset: { x: 0, y: 0 },
     parallax: { x: 0, y: 0, targetX: 0, targetY: 0 },
     particles: [],
     remnantParticles: [],
     startedAt: 0,
     stars: [],
+    starSprites: [],
+    nucleusSprite: null,
+    hazeSprite: null,
+    gpu: null,
+    rendererInitialized: false,
+    // 1 is a formed galaxy; logs-motion.js can replay its formation from 0.
+    formation: 1,
+    // Article nodes ride the spin only during the arrival formation, not a re-form.
+    formationNodes: true,
+    // 0..1 while a cleared search's remnant relaxes back into the archive.
+    release: 1,
     width: 0
   };
+  const FORMATION_SECONDS = 5; // spinRate() in the shader assumes 5 s
 
   const normalize = (value) => String(value || "").trim().toLocaleLowerCase("en-US");
   const articleUrl = (post) => `/blog/${encodeURIComponent(post.slug)}.html`;
   const displayCategory = (category) => category === "work" ? "portfolio" : String(category || "writing");
   const timestamp = (value) => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
+  const isCaseStudy = (post) => post.category === "work" || post.slug.startsWith("case-study-");
+  const listFor = (post) => (caseStudyList && isCaseStudy(post) ? caseStudyList : elements.list);
+
+  function bindBrowseHandoff() {
+    const link = document.querySelector('.galaxy-ledger__browse[href="#blog-feed"]');
+    const target = document.getElementById("blog-feed");
+    if (!link || !target) return;
+    target.tabIndex = -1;
+    link.addEventListener("click", () => {
+      requestAnimationFrame(() => target.focus({ preventScroll: true }));
+    });
+  }
 
   function loadBookmarks() {
+    const merged = new Set();
+    let shouldMigrate = false;
     try {
-      const value = JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || "[]");
-      return new Set(Array.isArray(value) ? value.map(String) : []);
+      [BOOKMARKS_KEY, ...LEGACY_BOOKMARKS_KEYS].forEach((key) => {
+        const raw = localStorage.getItem(key);
+        if (!raw) return;
+        if (key !== BOOKMARKS_KEY) shouldMigrate = true;
+        let value;
+        try {
+          value = JSON.parse(raw);
+        } catch (_error) {
+          return;
+        }
+        if (Array.isArray(value)) {
+          value
+            .map((slug) => String(slug || "").trim())
+            .filter(Boolean)
+            .forEach((slug) => merged.add(slug));
+        }
+      });
+      if (shouldMigrate) {
+        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...merged].sort()));
+        LEGACY_BOOKMARKS_KEYS.forEach((key) => localStorage.removeItem(key));
+      }
     } catch (_error) {
-      return new Set();
+      // Valid bookmark values collected before storage became unavailable remain usable.
     }
+    return merged;
   }
 
   function saveBookmarks() {
     try {
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...bookmarks]));
+      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...bookmarks].sort()));
+      LEGACY_BOOKMARKS_KEYS.forEach((key) => localStorage.removeItem(key));
     } catch (_error) {
       // Bookmark state remains available for this tab when storage is unavailable.
     }
@@ -150,6 +214,7 @@
 
   function matches(post) {
     if (state.category !== "all" && post.category !== state.category) return false;
+    if (state.savedOnly && !bookmarks.has(post.slug)) return false;
     const needle = normalize(state.query);
     if (!needle) return true;
     return normalize([post.title, post.summary, post.category, ...(post.topics || [])].join(" ")).includes(needle);
@@ -163,6 +228,7 @@
     return {
       category: availableCategories.has(category) ? category : "all",
       query: String(parameters.get("q") || "").slice(0, 160),
+      savedOnly: parameters.get("saved") === "1",
       selected: posts.some((post) => post.slug === selected) ? selected : ""
     };
   }
@@ -174,6 +240,8 @@
     else url.searchParams.delete("q");
     if (state.category !== "all") url.searchParams.set("category", state.category);
     else url.searchParams.delete("category");
+    if (state.savedOnly) url.searchParams.set("saved", "1");
+    else url.searchParams.delete("saved");
     if (state.selected) url.searchParams.set("target", state.selected);
     else url.searchParams.delete("target");
     window.history[mode]({ galaxy: { ...state } }, "", url);
@@ -211,43 +279,413 @@
   }
 
   function createParticle(random, index, arms, { compact = false, remnant = false } = {}) {
-    const radius = Math.pow(random(), remnant ? 0.74 : 0.68);
-    return {
-      alpha: 0.08 + (1 - radius) * 0.24 + random() * 0.3,
-      angleJitter: (random() - 0.5) * (remnant ? 0.2 + radius * 0.34 : 0.26 + radius * 0.42),
+    const radius = Math.pow(random(), remnant ? 0.88 : 0.82);
+    const brightness = random();
+    const particle = {
+      alpha: 0.42 + random() * 0.52,
+      // Narrow, irregular strands leave dark lanes between the luminous arms.
+      angleJitter: (random() - 0.5) * (0.12 + radius * 0.22)
+        + Math.sin(radius * 24 + index % arms) * 0.025,
       arm: index % arms,
       phase: random() * Math.PI * 2,
-      radialJitter: (random() - 0.5) * (0.02 + radius * (remnant ? 0.025 : 0.035)),
+      radialJitter: (random() - 0.5) * (0.015 + radius * 0.025),
       radius,
-      size: 0.35 + random() * (radius < 0.25 ? (compact ? 1.65 : 2.1) : 1.25),
-      tone: random()
+      size: (compact ? 0.8 : 1) * (0.6 + Math.pow(brightness, 4) * 4.2),
+      tone: random(),
+      variant: index % 3
     };
+    particle.fade = Math.min(1, (1.06 - radius) * 6);
+    particle.spriteIndex = (particle.tone < 0.12 ? 2 : particle.tone < 0.42 ? 1 : 0) * 3 + particle.variant;
+    particle.spriteSize = 8 + particle.size * 11;
+    particle.frequency = 1 / Math.pow(radius * radius + 0.25 * 0.25, 0.75);
+    return particle;
+  }
+
+  function buildStarSprites() {
+    // Rasterize bloom and neighboring dust once, rather than blurring every star every frame.
+    return ["224, 237, 255", "150, 201, 255", "255, 205, 165"].map((tone, toneIndex) =>
+      Array.from({ length: 3 }, (_, variant) => {
+        const sprite = document.createElement("canvas");
+        sprite.width = 64;
+        sprite.height = 64;
+        const context = sprite.getContext("2d");
+        const glow = context.createRadialGradient(32, 32, 0, 32, 32, 28);
+        glow.addColorStop(0, "rgba(255, 255, 255, 1)");
+        glow.addColorStop(0.065, `rgba(${tone}, 0.96)`);
+        glow.addColorStop(0.16, `rgba(${tone}, 0.28)`);
+        glow.addColorStop(0.42, `rgba(${tone}, 0.045)`);
+        glow.addColorStop(1, `rgba(${tone}, 0)`);
+        context.fillStyle = glow;
+        context.fillRect(0, 0, 64, 64);
+        const random = seededRandom(0x57A2 + toneIndex * 31 + variant);
+        for (let index = 0; index < 9; index += 1) {
+          const x = 8 + random() * 48;
+          const y = 8 + random() * 48;
+          context.fillStyle = `rgba(${tone}, ${0.25 + random() * 0.6})`;
+          const size = 0.65 + random() * 1.3;
+          context.fillRect(x, y, size, size);
+        }
+        return sprite;
+      })
+    );
+  }
+
+  function createGpuRenderer() {
+    const canvas = document.createElement("canvas");
+    let gl;
+    const shaders = [];
+    let program;
+    let buffer;
+    let texture;
+    let staticBuffer;
+    try {
+      gl = canvas.getContext("webgl", { alpha: true, antialias: false, depth: false,
+        stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+      if (!gl) return null;
+      const compile = (type, source) => {
+        const shader = gl.createShader(type);
+        shaders.push(shader);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error("Galaxy shader compilation failed");
+        return shader;
+      };
+      program = gl.createProgram();
+      gl.attachShader(program, compile(gl.VERTEX_SHADER, `
+        attribute vec2 position;
+        attribute vec2 uv;
+        attribute float opacity;
+        attribute vec4 orbit;
+        attribute vec3 anchor;
+        uniform vec2 viewport;
+        uniform vec4 field;
+        uniform float elapsed;
+        uniform float reduced;
+        uniform float orbital;
+        uniform float formation;
+        varying vec2 textureUv;
+        varying vec2 hazeUv;
+        varying float haze;
+        varying float alpha;
+        // Keep in step with formationPose() in the canvas fallback.
+        // The young disk spins fast and spins down into the steady orbit. Like a
+        // density wave, the arm pattern turns as one rigid shape (3 extra turns),
+        // so the arms always trail. Only the bulge, inside the arms, whips round
+        // faster still (+3.5 turns, Gaussian within r ~ 0.1), so no arm is ever
+        // bent into a leading curve. Decays as (1 - f)^3 over 5 seconds.
+        // Keep in step with formationSpin() and FORMATION_SECONDS.
+        float spinTurns(float radius) {
+          return 3.0 + 3.5 * exp(-(radius * radius) / 0.0049);
+        }
+        float spinAt(float radius) {
+          if (formation >= 1.0) return 0.0;
+          return 6.2831853 * spinTurns(radius) * pow(1.0 - formation, 3.0);
+        }
+        float spinRate(float radius) {
+          if (formation >= 1.0) return 0.0;
+          return 6.2831853 * spinTurns(radius) * 3.0 * pow(1.0 - formation, 2.0) / 5.0;
+        }
+        float settleAt(float radius) {
+          if (formation >= 1.0) return 1.0;
+          float local = clamp((formation - radius * 0.5) / 0.5, 0.0, 1.0);
+          return local * local * (3.0 - 2.0 * local);
+        }
+        void main() {
+          vec2 corner = position;
+          vec2 point = position;
+          alpha = opacity;
+          haze = 0.0;
+          // Gas uses the flat haze sprite (atlas cell 11) on the same quad corners.
+          hazeUv = vec2(0.75, 0.5) + step(0.0, position) * 0.25;
+          if (orbital > 0.5) {
+            float bulge = smoothstep(0.0, 0.45, formation);
+            if (anchor.z > 1.5) {
+              float settle = settleAt(orbit.y);
+              float stars = smoothstep(0.35, 0.85, settle);
+              float angle = orbit.x - elapsed * 0.012 * orbit.z + spinAt(orbit.y);
+              float radius = orbit.y;
+              vec2 axes = field.zw;
+              if (settle < 1.0) {
+                // Diffuse gas in a thick, irregular halo settles into the thin
+                // disk, scatter converging into the arms; stars form inside-out.
+                float scatter = fract(orbit.w * 4.3262379) - 0.5;
+                float cloud = orbit.y * 1.3 + 0.12 + 0.18 * fract(orbit.w * 1.618034);
+                angle += (1.0 - settle) * scatter * 1.2;
+                radius = mix(cloud, orbit.y, settle) + (1.0 - settle) * 0.04 * sin(orbit.w * 3.0 + elapsed * 0.8);
+                axes.y = mix(field.z * 0.8, field.w, settle);
+                float ignite = smoothstep(0.6, 0.85, settle) * (1.0 - smoothstep(0.85, 1.0, settle));
+                haze = 1.0 - stars;
+                alpha *= mix(0.26, 1.0 + 0.45 * ignite, stars) * smoothstep(0.0, 0.15, formation);
+              }
+              corner *= mix(7.0, 1.0, stars);
+              // Long-exposure smear: while the disk spins fast, each sprite
+              // stretches along its orbit by roughly one frame of travel.
+              float smear = spinRate(orbit.y) * radius * axes.x / 60.0;
+              if (smear > 0.5) {
+                vec2 tangent = normalize(vec2(-sin(angle) * axes.x, cos(angle) * axes.y));
+                float stretch = min(6.0, 1.0 + smear / max(4.0, length(corner) * 1.4142));
+                corner += tangent * dot(corner, tangent) * (stretch - 1.0);
+                alpha /= sqrt(stretch);
+              }
+              point = corner + anchor.xy + field.xy + vec2(cos(angle), sin(angle)) * radius * axes;
+              alpha *= mix(0.9 + sin(elapsed * 0.45 + orbit.w) * 0.1, 1.0, reduced);
+            } else if (anchor.z > 0.5) {
+              // The bulge glow condenses first; its bright core point follows.
+              point = corner * mix(0.5, 1.0, bulge) + anchor.xy + field.xy;
+              bool corePoint = uv.x < 0.25 && uv.y < 0.25;
+              alpha *= corePoint ? smoothstep(0.25, 0.7, formation) : bulge;
+            } else {
+              point = corner + anchor.xy;
+              alpha *= mix(0.85 + sin(elapsed * 0.7 + orbit.w) * 0.15, 1.0, reduced);
+            }
+          }
+          gl_Position = vec4(point / viewport * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+          textureUv = uv;
+        }`));
+      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, `
+        precision mediump float;
+        uniform sampler2D atlas;
+        varying vec2 textureUv;
+        varying vec2 hazeUv;
+        varying float haze;
+        varying float alpha;
+        void main() {
+          vec4 color = texture2D(atlas, textureUv);
+          if (haze > 0.001) color = mix(color, texture2D(atlas, hazeUv), haze);
+          gl_FragColor = vec4(color.rgb, color.a * alpha);
+        }`));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Galaxy shader linking failed");
+      gl.useProgram(program);
+      buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      // 3,200 sprites covers wide-screen stars, both galaxies, their nuclei, and
+      // the gas haze drawn alongside stars during encounters and re-formation.
+      const vertices = new Float32Array(3200 * 6 * 5);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices.byteLength, gl.DYNAMIC_DRAW);
+      for (const [name, size, offset] of [["position", 2, 0], ["uv", 2, 8], ["opacity", 1, 16]]) {
+        const location = gl.getAttribLocation(program, name);
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, 20, offset);
+      }
+      const atlas = document.createElement("canvas");
+      atlas.width = atlas.height = 512;
+      const ctx = atlas.getContext("2d");
+      canvasState.starSprites.flat().forEach((sprite, index) => {
+        ctx.drawImage(sprite, index % 4 * 128, Math.floor(index / 4) * 128, 128, 128);
+      });
+      ctx.drawImage(canvasState.nucleusSprite, 256, 256, 128, 128);
+      ctx.drawImage(canvasState.hazeSprite, 384, 256, 128, 128);
+      // Cell 9 is an antialiased background star; cell 10 is the nucleus glow;
+      // cell 11 is the broad, flat gas haze used while the galaxy forms.
+      ctx.fillStyle = "rgb(195, 216, 239)";
+      ctx.beginPath();
+      ctx.arc(192, 320, 60, 0, Math.PI * 2);
+      ctx.fill();
+      texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
+      const viewport = gl.getUniformLocation(program, "viewport");
+      const orbital = gl.getUniformLocation(program, "orbital");
+      const field = gl.getUniformLocation(program, "field");
+      const elapsed = gl.getUniformLocation(program, "elapsed");
+      const reduced = gl.getUniformLocation(program, "reduced");
+      const formation = gl.getUniformLocation(program, "formation");
+      const orbitLocation = gl.getAttribLocation(program, "orbit");
+      const anchorLocation = gl.getAttribLocation(program, "anchor");
+      staticBuffer = gl.createBuffer();
+      let staticKey = "";
+      let staticCount = 0;
+      let orbitalFrame = false;
+      const bindAttributes = (stride) => {
+        for (const [name, size, offset] of [["position", 2, 0], ["uv", 2, 8], ["opacity", 1, 16]]) {
+          gl.vertexAttribPointer(gl.getAttribLocation(program, name), size, gl.FLOAT, false, stride, offset);
+        }
+      };
+      let count = 0;
+      const corners = [0, 1, 2, 2, 1, 3];
+      const renderer = {
+        begin() {
+          count = 0;
+          orbitalFrame = false;
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          bindAttributes(20);
+          gl.disableVertexAttribArray(orbitLocation);
+          gl.disableVertexAttribArray(anchorLocation);
+          gl.uniform1f(orbital, 0);
+          if (canvas.width !== elements.canvas.width || canvas.height !== elements.canvas.height) {
+            canvas.width = elements.canvas.width;
+            canvas.height = elements.canvas.height;
+            gl.viewport(0, 0, canvas.width, canvas.height);
+          }
+          gl.uniform2f(viewport, canvasState.width, canvasState.height);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        },
+        sprite(index, x, y, size, alpha) {
+          if (alpha <= 0 || x + size / 2 < 0 || y + size / 2 < 0
+            || x - size / 2 > canvasState.width || y - size / 2 > canvasState.height) return;
+          if (count + 30 > vertices.length) return;
+          const left = x - size / 2, top = y - size / 2;
+          const u = index % 4 / 4, v = Math.floor(index / 4) / 4;
+          // Triangle vertices share the original sprite geometry and UVs.
+          for (const corner of corners) {
+            const right = corner & 1, bottom = corner >> 1;
+            vertices[count++] = left + right * size;
+            vertices[count++] = top + bottom * size;
+            vertices[count++] = u + right / 4;
+            vertices[count++] = v + bottom / 4;
+            vertices[count++] = alpha;
+          }
+        },
+        orbit(companion, centerX, centerY, radiusX, radiusY) {
+          orbitalFrame = true;
+          const key = [canvasState.width, canvasState.height, radiusX, radiusY, companion, canvasState.budget.tier].join(":");
+          gl.bindBuffer(gl.ARRAY_BUFFER, staticBuffer);
+          if (key !== staticKey) {
+            const data = [];
+            const append = (index, size, alpha, angle, radius, frequency, phase, x, y, kind) => {
+              const u = index % 4 / 4, v = Math.floor(index / 4) / 4;
+              for (const corner of corners) {
+                const right = corner & 1, bottom = corner >> 1;
+                data.push((right - 0.5) * size, (bottom - 0.5) * size,
+                  u + right / 4, v + bottom / 4, alpha,
+                  angle, radius, frequency, phase, x, y, kind);
+              }
+            };
+            for (const star of canvasState.stars) {
+              append(9, star.radius * 128 / 60, star.alpha * 0.48, 0, 0, 0, star.phase,
+                star.x * canvasState.width, star.y * canvasState.height, 0);
+            }
+            const particles = companion ? canvasState.remnantParticles : canvasState.particles;
+            for (const particle of particles) {
+              const angle = companion ? particle.arm * Math.PI + particle.radius * 7.3 - 1.08
+                : particle.arm * Math.PI * 2 / geometry.arms + particle.radius * geometry.twist + geometry.phase;
+              append(particle.spriteIndex, particle.spriteSize, particle.alpha * particle.fade,
+                angle + particle.angleJitter, particle.radius + particle.radialJitter,
+                particle.frequency, particle.phase, 0, 0, 2);
+            }
+            const radius = Math.min(radiusX, radiusY) * 0.4;
+            append(10, radius * 2, 1, 0, 0, 0, 0, 0, 0, 1);
+            append(0, radius * 0.65, 1, 0, 0, 0, 0, 0, 0, 1);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+            staticCount = data.length / 12;
+            staticKey = key;
+          }
+          bindAttributes(48);
+          gl.enableVertexAttribArray(orbitLocation);
+          gl.vertexAttribPointer(orbitLocation, 4, gl.FLOAT, false, 48, 20);
+          gl.enableVertexAttribArray(anchorLocation);
+          gl.vertexAttribPointer(anchorLocation, 3, gl.FLOAT, false, 48, 36);
+          gl.uniform1f(orbital, 1);
+          gl.uniform1f(elapsed, canvasState.elapsed);
+          gl.uniform1f(reduced, reducedMotion.matches ? 1 : 0);
+          gl.uniform1f(formation, companion ? 1 : canvasState.formation);
+          gl.uniform4f(field, centerX, centerY, radiusX, radiusY * (companion ? 0.78 : 1));
+          gl.drawArrays(gl.TRIANGLES, 0, staticCount);
+        },
+        flush() {
+          if (orbitalFrame) return;
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices.subarray(0, count));
+          gl.drawArrays(gl.TRIANGLES, 0, count / 5);
+        }
+      };
+      canvas.className = "galaxy-sky";
+      canvas.setAttribute("aria-hidden", "true");
+      canvas.addEventListener("webglcontextlost", (event) => {
+        event.preventDefault();
+        // Fall back immediately, including when paused or showing a settled search.
+        canvasState.gpu = null;
+        canvas.remove();
+        elements.hero.dataset.galaxyRenderer = "canvas";
+        drawGalaxyIfVisible();
+      }, { once: true });
+      elements.canvas.after(canvas);
+      shaders.forEach((shader) => gl.deleteShader(shader));
+      elements.hero.dataset.galaxyRenderer = "webgl";
+      return renderer;
+    } catch (_error) {
+      if (!gl) return null;
+      shaders.forEach((shader) => gl.deleteShader(shader));
+      if (program) gl.deleteProgram(program);
+      if (buffer) gl.deleteBuffer(buffer);
+      if (staticBuffer) gl.deleteBuffer(staticBuffer);
+      if (texture) gl.deleteTexture(texture);
+      return null;
+    }
+  }
+
+  // Forming gas: a broad, flat falloff with no bright centre, so neighbouring
+  // particles merge into one continuous cloud instead of separate bokeh.
+  function buildHazeSprite() {
+    const sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 128;
+    const context = sprite.getContext("2d");
+    const glow = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+    glow.addColorStop(0, "rgba(176, 200, 238, 0.42)");
+    glow.addColorStop(0.35, "rgba(160, 188, 232, 0.3)");
+    glow.addColorStop(0.68, "rgba(140, 172, 222, 0.1)");
+    glow.addColorStop(1, "rgba(122, 160, 214, 0)");
+    context.fillStyle = glow;
+    context.fillRect(0, 0, 128, 128);
+    return sprite;
+  }
+
+  function buildNucleusSprite() {
+    const sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 256;
+    const context = sprite.getContext("2d");
+    const glow = context.createRadialGradient(128, 128, 0, 128, 128, 128);
+    glow.addColorStop(0, "rgba(248, 251, 255, 0.8)");
+    glow.addColorStop(0.09, "rgba(226, 239, 255, 0.38)");
+    glow.addColorStop(0.3, "rgba(163, 195, 235, 0.12)");
+    glow.addColorStop(1, "rgba(122, 166, 214, 0)");
+    context.fillStyle = glow;
+    context.fillRect(0, 0, 256, 256);
+    return sprite;
+  }
+
+  function performanceBudgetFor(width) {
+    if (width <= 480) {
+      return { companion: 80, dpr: 1, impact: 28, particles: 300, remnant: 180, stars: 90, tier: "phone" };
+    }
+    if (width < 760) {
+      return { companion: 130, dpr: 1, impact: 48, particles: 430, remnant: 260, stars: 140, tier: "compact" };
+    }
+    if (width < 1200) {
+      return { companion: 160, dpr: 1.25, impact: 72, particles: 500, remnant: 350, stars: 220, tier: "medium" };
+    }
+    return { companion: 200, dpr: 1.25, impact: 96, particles: 600, remnant: 400, stars: 280, tier: "wide" };
   }
 
   function buildCanvasScene() {
     const random = seededRandom(0xAC202608);
     const compact = canvasState.width < 760;
-    const starCount = compact ? 230 : 430;
-    const particleCount = compact ? 620 : 1180;
-    canvasState.stars = Array.from({ length: starCount }, () => ({
+    const budget = canvasState.budget || performanceBudgetFor(canvasState.width);
+    if (!canvasState.starSprites.length) canvasState.starSprites = buildStarSprites();
+    if (!canvasState.nucleusSprite) canvasState.nucleusSprite = buildNucleusSprite();
+    if (!canvasState.hazeSprite) canvasState.hazeSprite = buildHazeSprite();
+    if (!canvasState.rendererInitialized) {
+      canvasState.rendererInitialized = true;
+      canvasState.gpu = createGpuRenderer();
+      if (!canvasState.gpu) elements.hero.dataset.galaxyRenderer = "canvas";
+    }
+    canvasState.stars = Array.from({ length: budget.stars }, () => ({
       alpha: 0.16 + random() * 0.7,
       phase: random() * Math.PI * 2,
       radius: 0.25 + random() * 1.25,
       x: random(),
       y: random()
     }));
-    canvasState.particles = Array.from({ length: particleCount }, (_, index) => createParticle(random, index, geometry.arms, { compact }));
-    canvasState.companionParticles = Array.from({ length: compact ? 250 : 430 }, (_, index) => createParticle(random, index, 2, { compact, remnant: true }));
-    canvasState.remnantParticles = Array.from({ length: compact ? 470 : 840 }, (_, index) => createParticle(random, index, 2, { compact, remnant: true }));
-    canvasState.impactParticles = Array.from({ length: compact ? 72 : 128 }, () => ({
-      angle: random() * Math.PI * 2,
-      drift: (random() - 0.5) * 0.46,
-      length: 0.012 + random() * 0.034,
-      radius: 0.08 + random() * 0.9,
-      size: 0.35 + random() * 1.2,
-      speed: 0.68 + random() * 0.72,
-      tone: random()
-    }));
+    canvasState.particles = Array.from({ length: budget.particles }, (_, index) => createParticle(random, index, geometry.arms, { compact }));
+    canvasState.companionParticles = Array.from({ length: budget.companion }, (_, index) => createParticle(random, index, 2, { compact, remnant: true }));
+    canvasState.remnantParticles = Array.from({ length: budget.remnant }, (_, index) => createParticle(random, index, 2, { compact, remnant: true }));
+
   }
 
   function resizeCanvas() {
@@ -256,7 +694,15 @@
     const coreRect = elements.core.getBoundingClientRect();
     canvasState.width = Math.max(1, Math.round(heroRect.width));
     canvasState.height = Math.max(1, Math.round(heroRect.height));
-    canvasState.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const previousTier = canvasState.budget?.tier;
+    canvasState.budget = performanceBudgetFor(canvasState.width);
+    canvasState.dpr = Math.min(window.devicePixelRatio || 1, canvasState.budget.dpr);
+    elements.hero.dataset.galaxyBudget = canvasState.budget.tier;
+    elements.hero.dataset.galaxyDpr = canvasState.dpr.toFixed(2);
+    elements.hero.dataset.galaxyFramePacing = "display";
+    elements.hero.dataset.galaxyParticleBudget = String(
+      canvasState.budget.particles + canvasState.budget.companion + canvasState.budget.remnant
+    );
     elements.canvas.width = Math.round(canvasState.width * canvasState.dpr);
     elements.canvas.height = Math.round(canvasState.height * canvasState.dpr);
     elements.canvas.style.width = `${canvasState.width}px`;
@@ -268,382 +714,522 @@
       radiusY: fieldRect.height * geometry.radiusY
     };
     buildCanvasScene();
-    drawGalaxy(performance.now());
-    resolveLabelCollisions();
+    if (canvasState.merger.encounter && previousTier !== canvasState.budget.tier) startEncounter();
+    drawGalaxyIfVisible();
+    scheduleLabelCollisions({ updateFocus: true });
     positionFocus();
   }
 
-  function particleColor(particle, alpha) {
-    if (particle.tone < 0.18) return `rgba(41, 47, 41, ${alpha * 0.62})`;
-    if (particle.tone < 0.46) return `rgba(40, 100, 199, ${alpha})`;
-    if (particle.tone < 0.78) return `rgba(102, 139, 191, ${alpha * 0.9})`;
-    return `rgba(174, 193, 215, ${alpha * 0.92})`;
-  }
-
-  function drawGeometricField(context, time, centerX, centerY, radiusX, radiusY, mergerProgress) {
+  function drawSelectedArm(context, centerX, centerY, radiusX, radiusY, mergerProgress) {
     const selectedNode = state.selected ? nodeElements.get(state.selected) : null;
-    const selectedArm = Number.parseInt(selectedNode?.dataset.arm || "-1", 10);
+    if (!selectedNode) return;
+    const arm = Number.parseInt(selectedNode.dataset.arm || "0", 10);
     context.save();
-    context.lineWidth = 0.75;
-
-    [0.24, 0.48, 0.72, 0.96].forEach((scale, index) => {
-      context.beginPath();
-      context.setLineDash(index % 2 ? [2, 8] : []);
-      context.lineDashOffset = reducedMotion.matches ? 0 : -time * (index % 2 ? 0.002 : 0);
-      context.strokeStyle = index === 2 ? "rgba(40, 100, 199, 0.19)" : "rgba(78, 101, 94, 0.13)";
-      context.ellipse(centerX, centerY, radiusX * scale, radiusY * scale, (index - 1.5) * 0.035, 0, Math.PI * 2);
-      context.stroke();
-    });
-
-    for (let arm = 0; arm < geometry.arms; arm += 1) {
-      context.beginPath();
-      for (let step = 0; step <= 84; step += 1) {
-        const progress = 0.04 + step / 84 * 0.94;
-        const point = spiralPoint(progress, arm, centerX, centerY, radiusX, radiusY);
-        if (step === 0) context.moveTo(point.x, point.y);
-        else context.lineTo(point.x, point.y);
-      }
-      context.setLineDash(arm % 2 ? [3, 8] : []);
-      context.lineDashOffset = reducedMotion.matches ? 0 : -time * 0.003;
-      const baseAlpha = 1 - mergerProgress * 0.74;
-      context.strokeStyle = arm === selectedArm
-        ? `rgba(40, 100, 199, ${0.46 * baseAlpha})`
-        : `rgba(40, 100, 199, ${0.14 * baseAlpha})`;
-      context.lineWidth = arm === selectedArm ? 1.35 : 0.8;
-      context.stroke();
-
-      if (!reducedMotion.matches) {
-        const progress = 0.14 + ((time * 0.000018 + arm * 0.217) % 0.78);
-        const tracer = spiralPoint(progress, arm, centerX, centerY, radiusX, radiusY);
-        context.beginPath();
-        context.fillStyle = arm === selectedArm ? "rgba(40, 100, 199, 0.9)" : "rgba(40, 100, 199, 0.54)";
-        context.arc(tracer.x, tracer.y, arm === selectedArm ? 2.4 : 1.55, 0, Math.PI * 2);
-        context.fill();
-      }
-    }
-
-    if (mergerProgress > 0.015) {
-      for (let arm = 0; arm < 2; arm += 1) {
-        context.beginPath();
-        for (let step = 0; step <= 92; step += 1) {
-          const progress = 0.04 + step / 92 * 0.92;
-          const point = remnantPoint(progress, arm, centerX, centerY, radiusX * 0.92, radiusY * 0.78);
-          if (step === 0) context.moveTo(point.x, point.y);
-          else context.lineTo(point.x, point.y);
-        }
-        context.setLineDash(arm ? [3, 7] : []);
-        context.lineDashOffset = reducedMotion.matches ? 0 : -time * 0.004;
-        context.strokeStyle = `rgba(40, 100, 199, ${0.32 * mergerProgress})`;
-        context.lineWidth = 0.9 + mergerProgress * 0.45;
-        context.stroke();
-
-        if (!reducedMotion.matches) {
-          const progress = 0.12 + ((time * 0.000024 + arm * 0.39) % 0.8);
-          const tracer = remnantPoint(progress, arm, centerX, centerY, radiusX * 0.92, radiusY * 0.78);
-          context.beginPath();
-          context.fillStyle = `rgba(40, 100, 199, ${0.76 * mergerProgress})`;
-          context.arc(tracer.x, tracer.y, 1.7 + mergerProgress * 0.5, 0, Math.PI * 2);
-          context.fill();
-        }
-      }
-    }
-
-    context.setLineDash([]);
-    context.strokeStyle = "rgba(78, 101, 94, 0.13)";
-    context.lineWidth = 0.75;
     context.beginPath();
-    context.moveTo(centerX - radiusX * 1.04, centerY);
-    context.lineTo(centerX + radiusX * 1.04, centerY);
-    context.moveTo(centerX, centerY - radiusY * 1.04);
-    context.lineTo(centerX, centerY + radiusY * 1.04);
+    for (let step = 0; step <= 84; step += 1) {
+      const progress = 0.04 + step / 84 * 0.94;
+      const point = mergerProgress > 0.5
+        ? remnantPoint(progress, arm, centerX, centerY, radiusX * 0.92, radiusY * 0.78)
+        : spiralPoint(progress, arm, centerX, centerY, radiusX, radiusY, orbitalOffset(progress));
+      if (step === 0) context.moveTo(point.x, point.y);
+      else context.lineTo(point.x, point.y);
+    }
+    context.strokeStyle = "rgba(176, 214, 255, 0.18)";
+    context.lineWidth = 0.65;
     context.stroke();
     context.restore();
   }
 
   function drawParticleSet(context, particles, pointFor, time, alphaMultiplier = 1, distortion = 0) {
+    context.save();
+    context.globalCompositeOperation = "lighter";
     particles.forEach((particle) => {
       const point = pointFor(particle);
-      const fade = Math.min(1, particle.radius * 5.2) * Math.min(1, (1.05 - particle.radius) * 5.6);
-      const shimmer = reducedMotion.matches ? 1 : 0.84 + Math.sin(time * 0.00072 + particle.phase) * 0.16;
+      const fade = particle.fade;
+      const shimmer = reducedMotion.matches ? 1 : 0.9 + Math.sin(time * 0.00045 + particle.phase) * 0.1;
       const tidalX = distortion * Math.sin(particle.phase + particle.radius * 9) * (0.2 + particle.radius) * 20;
       const tidalY = distortion * Math.cos(particle.phase * 0.7 + particle.radius * 7) * (0.2 + particle.radius) * 11;
-      context.beginPath();
-      context.fillStyle = particleColor(particle, particle.alpha * fade * shimmer * alphaMultiplier);
-      context.arc(point.x + tidalX, point.y + tidalY, particle.size, 0, Math.PI * 2);
-      context.fill();
-    });
-  }
-
-  function drawMergerEvent(context, centerX, centerY, radiusX, radiusY, mergerProgress) {
-    if (reducedMotion.matches || mergerProgress < 0.69 || mergerProgress >= 0.995) return;
-    const waveAge = Math.min(1, Math.max(0, (mergerProgress - 0.69) / 0.305));
-    const burstAge = Math.min(1, Math.max(0, (mergerProgress - 0.72) / 0.23));
-    const flash = Math.exp(-Math.pow((mergerProgress - 0.775) / 0.052, 2));
-    const baseRadius = Math.min(radiusX, radiusY);
-
-    context.save();
-    context.lineCap = "round";
-    canvasState.impactParticles.forEach((particle) => {
-      if (burstAge <= 0 || burstAge >= 1) return;
-      const travel = baseRadius * particle.radius * particle.speed * (0.08 + Math.pow(burstAge, 0.72));
-      const angle = particle.angle + particle.drift * burstAge;
-      const trail = baseRadius * particle.length * (0.4 + burstAge);
-      const alpha = Math.sin(burstAge * Math.PI) * (0.12 + particle.size * 0.16);
-      const x = centerX + Math.cos(angle) * travel;
-      const y = centerY + Math.sin(angle) * travel * 0.72;
-      context.beginPath();
-      context.moveTo(x - Math.cos(angle) * trail, y - Math.sin(angle) * trail * 0.72);
-      context.lineTo(x, y);
-      context.strokeStyle = particle.tone > 0.72
-        ? `rgba(52, 65, 59, ${alpha * 0.62})`
-        : `rgba(40, 100, 199, ${alpha})`;
-      context.lineWidth = particle.size;
-      context.stroke();
-    });
-
-    if (flash > 0.01) {
-      const glow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, baseRadius * (0.1 + flash * 0.42));
-      glow.addColorStop(0, `rgba(255, 255, 255, ${flash * 0.96})`);
-      glow.addColorStop(0.12, `rgba(112, 161, 230, ${flash * 0.72})`);
-      glow.addColorStop(0.45, `rgba(40, 100, 199, ${flash * 0.2})`);
-      glow.addColorStop(1, "rgba(40, 100, 199, 0)");
-      context.fillStyle = glow;
-      context.fillRect(centerX - baseRadius, centerY - baseRadius, baseRadius * 2, baseRadius * 2);
-    }
-
-    [0, 0.08, 0.16].forEach((delay, index) => {
-      const localAge = waveAge - delay;
-      if (localAge <= 0 || localAge >= 0.74) return;
-      const normalizedAge = localAge / 0.74;
-      const waveRadius = 0.1 + (1 - Math.pow(1 - normalizedAge, 2.4)) * (0.72 + index * 0.1);
-      const alpha = Math.sin(normalizedAge * Math.PI) * (0.44 - index * 0.065);
-      context.beginPath();
-      context.setLineDash(index === 1 ? [3, 7] : []);
-      context.strokeStyle = `rgba(40, 100, 199, ${alpha})`;
-      context.lineWidth = 0.9 + (1 - normalizedAge) * 1.35;
-      context.ellipse(
-        centerX,
-        centerY,
-        radiusX * waveRadius,
-        radiusY * waveRadius * (0.72 + index * 0.055),
-        -0.13 + index * 0.13,
-        0,
-        Math.PI * 2
-      );
-      context.stroke();
+      const tone = particle.tone < 0.12 ? 2 : particle.tone < 0.42 ? 1 : 0;
+      const size = particle.spriteSize * (point.scale ?? 1);
+      const alpha = particle.alpha * fade * shimmer * alphaMultiplier * (point.alpha ?? 1);
+      const haze = point.haze ?? 0;
+      if (canvasState.gpu) {
+        if (haze > 0.001) canvasState.gpu.sprite(11, point.x + tidalX, point.y + tidalY, size, alpha * haze);
+        canvasState.gpu.sprite(particle.spriteIndex, point.x + tidalX, point.y + tidalY, size, alpha * (1 - haze));
+        return;
+      }
+      if (haze > 0.001) {
+        context.globalAlpha = alpha * haze;
+        context.drawImage(canvasState.hazeSprite, point.x + tidalX - size / 2, point.y + tidalY - size / 2, size, size);
+      }
+      context.globalAlpha = alpha * (1 - haze);
+      context.drawImage(canvasState.starSprites[tone][particle.variant],
+        point.x + tidalX - size / 2, point.y + tidalY - size / 2, size, size);
     });
     context.restore();
   }
 
-  function setMergerTarget(target) {
+  function orbitalAngle(particle, companion = false) {
+    const base = companion
+      ? particle.arm * Math.PI + particle.radius * 7.3 - 1.08
+      : particle.arm * Math.PI * 2 / geometry.arms + particle.radius * geometry.twist + geometry.phase;
+    // The arms wind toward increasing angles outward, so orbit toward decreasing
+    // angles to keep the arms trailing. The time scale is slow at rest.
+    const frequency = particle.frequency ?? 1 / Math.pow(particle.radius * particle.radius + 0.25 * 0.25, 0.75);
+    return base + particle.angleJitter - canvasState.elapsed * 0.012 * frequency;
+  }
+
+  function orbitalOffset(radius) {
+    return orbitalAngle({ arm: 0, radius, angleJitter: 0 })
+      - (radius * geometry.twist + geometry.phase);
+  }
+
+  // Galaxy formation, shared with the WebGL vertex shader: diffuse gas in a
+  // thick, irregular halo settles into the thin inclined disk with a slight
+  // wind-up along the orbit, the arms emerge from scatter, and stars form
+  // inside-out. Gas draws as soft haze that condenses into crisp stars.
+  const smoothstep = (from, to, value) => {
+    const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+    return t * t * (3 - 2 * t);
+  };
+
+  // Matches spinAt() in the WebGL shader: a rigid pattern spin (arms always
+  // trail) plus a faster bulge confined inside the arms, decaying as (1 - f)^3.
+  function formationSpin(radius) {
+    if (canvasState.formation >= 1) return 0;
+    return Math.PI * 2 * (3 + 3.5 * Math.exp(-(radius * radius) / 0.0049)) * Math.pow(1 - canvasState.formation, 3);
+  }
+
+  function formationSettle(radius) {
+    if (canvasState.formation >= 1) return 1;
+    return smoothstep(0, 1, (canvasState.formation - radius * 0.5) / 0.5);
+  }
+
+  function formationPose(particle, angle, radius, radiusX, radiusY) {
+    const settle = formationSettle(radius);
+    const spin = formationSpin(radius);
+    if (settle >= 1 && spin === 0) return null;
+    const fraction = (value) => value - Math.floor(value);
+    const scatter = fraction(particle.phase * 4.3262379) - 0.5;
+    const cloud = radius * 1.3 + 0.12 + 0.18 * fraction(particle.phase * 1.618034);
+    const stars = smoothstep(0.35, 0.85, settle);
+    const ignite = smoothstep(0.6, 0.85, settle) * (1 - smoothstep(0.85, 1, settle));
+    return {
+      angle: angle + spin + (1 - settle) * scatter * 1.2,
+      radius: cloud + (radius - cloud) * settle + (1 - settle) * 0.04 * Math.sin(particle.phase * 3 + canvasState.elapsed * 0.8),
+      radiusY: radiusX * 0.8 + (radiusY - radiusX * 0.8) * settle,
+      alpha: (0.26 + (0.74 + 0.45 * ignite) * stars) * smoothstep(0, 0.15, canvasState.formation),
+      haze: 1 - stars,
+      scale: 7 - 6 * stars
+    };
+  }
+
+  function setFormation(value) {
+    canvasState.formation = Math.min(1, Math.max(0, value));
+    elements.hero.style.setProperty("--galaxy-formation", canvasState.formation.toFixed(4));
+    if (canvasState.formation >= 1 && ["forming", "reforming"].includes(elements.hero.dataset.galaxyFormation)) {
+      elements.hero.dataset.galaxyFormation = "formed";
+    }
+  }
+
+  function beginFormation() {
+    if (reducedMotion.matches || canvasState.merger.target || elements.hero.dataset.merger === "remnant") return;
+    canvasState.formationNodes = true;
+    elements.hero.dataset.galaxyFormation = "forming";
+    setFormation(0);
+    syncGalaxyActivity();
+  }
+
+  // Clearing a search: the merged remnant relaxes outward into the disk plane and
+  // dissolves into gas while the full galaxy re-forms from a part-formed state
+  // (inner disk settled, outer gas still falling in, a little spin left).
+  function beginRelease() {
+    canvasState.release = 0;
+    canvasState.formationNodes = false;
+    elements.hero.dataset.galaxyFormation = "reforming";
+    setFormation(0.38);
+  }
+
+  function completeFormation() {
+    canvasState.release = 1;
+    if (canvasState.formation < 1) setFormation(1);
+  }
+
+  function updateOrbitingNodes() {
+    if (canvasState.merger.target || elements.hero.classList.contains("is-node-choreography")) return;
+    const width = canvasState.field.radiusX / geometry.radiusX;
+    const height = canvasState.field.radiusY / geometry.radiusY;
+    posts.forEach((post, index) => {
+      const node = nodeElements.get(post.slug);
+      const position = nodePosition(index, posts.length);
+      const x = (position.x - parseFloat(node.style.getPropertyValue("--node-x"))) * width / 100;
+      const y = (position.y - parseFloat(node.style.getPropertyValue("--node-y"))) * height / 100;
+      node.style.translate = `${x.toFixed(2)}px ${y.toFixed(2)}px`;
+    });
+    // Keep labels readable and the open preview anchored without measuring every frame.
+    if (canvasState.elapsed - canvasState.lastOrbitLayout >= 1.5) {
+      canvasState.lastOrbitLayout = canvasState.elapsed;
+      scheduleLabelCollisions({ updateFocus: true });
+    }
+    if (state.selected && canvasState.elapsed - canvasState.lastOrbitFocus >= 0.1) {
+      canvasState.lastOrbitFocus = canvasState.elapsed;
+      positionFocus();
+    }
+  }
+
+  function startEncounter() {
     const merger = canvasState.merger;
-    if (reducedMotion.matches) {
-      merger.from = target;
+    if (!window.GalaxyDynamics || !canvasState.particles.length) return;
+    const seeds = (particles, companion) => particles.map((particle) => ({
+      radius: Math.max(0.06, particle.radius + particle.radialJitter),
+      angle: orbitalAngle(particle, companion),
+      spin: -1
+    }));
+    merger.encounter = new window.GalaxyDynamics.Encounter(
+      seeds(canvasState.particles, false), seeds(canvasState.companionParticles, true)
+    );
+    merger.sprites = [...canvasState.particles, ...canvasState.companionParticles];
+    canvasState.lastDraw = 0;
+    merger.progress = 0;
+    merger.settled = false;
+    if (elements.motion) {
+      elements.motion.disabled = false;
+      elements.motion.textContent = canvasState.paused ? "Resume motion" : "Pause motion";
+    }
+    const field = elements.field.getBoundingClientRect();
+    const hero = elements.hero.getBoundingClientRect();
+    merger.nodeFrame = { width: field.width, height: field.height, x: field.left - hero.left, y: field.top - hero.top };
+    merger.nodes = posts.map((post, index) => {
+      const node = nodeElements.get(post.slug);
+      const initial = nodePosition(index, posts.length);
+      const x = (initial.x / 100 - geometry.centerX) / geometry.radiusX;
+      const y = (initial.y / 100 - geometry.centerY) / geometry.radiusY;
+      let closest = 0;
+      let distance = Infinity;
+      merger.encounter.particles.slice(0, canvasState.particles.length).forEach((star, i) => {
+        const d = (star.x + 1.4 - x) ** 2 + (star.y + 0.25 - y) ** 2;
+        if (d < distance) { distance = d; closest = i; }
+      });
+      node.getAnimations().forEach((animation) => animation.cancel());
+      node.style.visibility = "";
+      return { node, particle: closest, match: matches(post),
+        targetX: parseFloat(node.style.getPropertyValue("--node-x")) / 100 * field.width,
+        targetY: parseFloat(node.style.getPropertyValue("--node-y")) / 100 * field.height };
+    });
+    elements.hero.classList.add("is-encounter-choreography");
+    elements.hero.dataset.encounterPhase = "approach";
+    elements.hero.classList.add("is-merging");
+    if (shouldAnimateGalaxy()) elements.hero.dataset.galaxyActivity = "running";
+    if (!canvasState.animationFrame && shouldAnimateGalaxy()) {
+      canvasState.animationFrame = requestAnimationFrame(animateGalaxy);
+    }
+  }
+
+  function setMergerTarget(target, { replay = false } = {}) {
+    const merger = canvasState.merger;
+    const previous = merger.target;
+    const signature = JSON.stringify([state.category, state.query.trim(), state.savedOnly]);
+    const changed = target !== merger.target || signature !== merger.signature;
+    merger.target = target;
+    merger.signature = signature;
+    if (elements.replay) elements.replay.hidden = !target;
+    if (!target || reducedMotion.matches) {
+      merger.encounter = null;
+      if (elements.motion) {
+        elements.motion.disabled = reducedMotion.matches;
+        elements.motion.textContent = canvasState.paused ? "Resume motion" : "Pause motion";
+      }
+      elements.hero.classList.remove("is-encounter-choreography");
+      nodeElements.forEach((node) => {
+        node.style.translate = "";
+        node.style.opacity = "";
+        node.style.visibility = target && !node.classList.contains("is-match") ? "hidden" : "";
+      });
       merger.progress = target;
-      merger.startedAt = 0;
-      merger.target = target;
+      elements.hero.dataset.encounterPhase = target ? "remnant" : "archive";
       elements.hero.classList.remove("is-merging");
+      if (!target && previous && !reducedMotion.matches && !canvasState.paused) beginRelease();
+    } else if (changed || replay || !merger.encounter) {
+      startEncounter();
+    }
+    if (shouldAnimateGalaxy()) elements.hero.dataset.galaxyActivity = "running";
+    if (!canvasState.animationFrame && shouldAnimateGalaxy()) {
+      canvasState.lastDraw = 0;
+      canvasState.animationFrame = requestAnimationFrame(animateGalaxy);
+    }
+  }
+
+  function drawNucleus(context, x, y, radius, alpha = 1, coreAlpha = alpha) {
+    context.save();
+    context.globalCompositeOperation = "lighter";
+    context.globalAlpha = alpha;
+    if (canvasState.gpu) {
+      canvasState.gpu.sprite(10, x, y, radius * 2, alpha);
+      canvasState.gpu.sprite(0, x, y, radius * 0.65, coreAlpha);
+      context.restore();
       return;
     }
-    if (target === merger.target) return;
-    merger.from = merger.progress;
-    merger.target = target;
-    merger.startedAt = performance.now();
-    merger.duration = (target > merger.from ? 3200 : 2200) * Math.max(0.42, Math.abs(target - merger.from));
-    elements.hero.classList.add("is-merging");
+    context.drawImage(canvasState.nucleusSprite, x - radius, y - radius, radius * 2, radius * 2);
+    const size = radius * 0.65;
+    context.globalAlpha = coreAlpha;
+    context.drawImage(canvasState.starSprites[0][0], x - size / 2, y - size / 2, size, size);
+    context.restore();
   }
 
-  function updateMerger(time) {
+  function drawEncounter(context, delta, centerX, centerY, radiusX, radiusY) {
     const merger = canvasState.merger;
-    if (reducedMotion.matches) {
-      merger.progress = merger.target;
-      merger.startedAt = 0;
-      elements.hero.classList.remove("is-merging");
-      return merger.progress;
+    const encounter = merger.encounter;
+    // Twelve simulation units in four wall-clock seconds. Keep each physics advance bounded.
+    let remaining = Math.min(delta, 0.1) * 3;
+    while (remaining > 0 && encounter.time < window.GalaxyDynamics.duration) {
+      const step = Math.min(remaining, 0.1);
+      encounter.advance(step);
+      remaining -= step;
     }
-    if (!merger.startedAt || !merger.duration) return merger.progress;
-    const elapsed = Math.max(0, time - merger.startedAt);
-    const raw = Math.min(1, elapsed / merger.duration);
-    const eased = (1 - Math.cos(raw * Math.PI)) / 2;
-    merger.progress = merger.from + (merger.target - merger.from) * eased;
-    elements.hero.classList.toggle("is-merging", raw < 1);
-    if (raw >= 1) {
-      merger.progress = merger.target;
-      merger.startedAt = 0;
+    const phase = encounter.phase;
+    const reveal = Math.min(1, encounter.time / 1.5);
+    const ease = reveal * reveal * (3 - 2 * reveal);
+    const zoom = 1 - ease * 0.52;
+    const cameraX = -1.4 * (1 - ease);
+    const cameraY = -0.25 * (1 - ease);
+    const project = (star) => ({
+      x: centerX + (star.x - cameraX) * radiusX * zoom,
+      y: centerY + ((star.y - cameraY) * radiusY + star.z * radiusX * 0.28) * zoom
+    });
+    merger.progress = Math.min(1, encounter.time / window.GalaxyDynamics.duration);
+    // Finish the physical encounter with an authored two-arm reading constellation.
+    // This visual relaxation keeps the search endpoint legible, rather than claiming
+    // that a collisionless gravitational remnant spontaneously forms a spiral disk.
+    const settle = Math.max(0, (merger.progress - 0.58) / 0.42);
+    const blend = settle * settle * (3 - 2 * settle);
+    const stellarPoint = (star, particle) => {
+      const physical = project(star);
+      const spiral = remnantPoint(particle.radius, particle.arm % 2, centerX, centerY,
+        radiusX * 0.92, radiusY * 0.78, particle.angleJitter * 0.45, particle.radialJitter * 0.5);
+      return { x: physical.x + (spiral.x - physical.x) * blend,
+        y: physical.y + (spiral.y - physical.y) * blend };
+    };
+    elements.hero.dataset.encounterPhase = phase;
+    elements.hero.dataset.encounterTime = encounter.time.toFixed(2);
+    elements.hero.dataset.encounterSeparation = encounter.separation.toFixed(3);
+    elements.hero.classList.toggle("is-merging", phase !== "remnant");
+    elements.hero.classList.add("has-stellar-encounter");
+    // Mergers drag glowing gas into tidal bridges and tails, then compress it
+    // where the cores meet and trigger a burst of young star formation.
+    const gas = smoothstep(0.05, 0.25, merger.progress) * (1 - smoothstep(0.55, 0.85, merger.progress));
+    const starburst = smoothstep(0.42, 0.58, merger.progress) * (1 - smoothstep(0.7, 0.95, merger.progress));
+    const [coreA, coreB] = encounter.cores;
+    context.save();
+    context.globalCompositeOperation = "lighter";
+    encounter.particles.forEach((star, index) => {
+      const particle = merger.sprites[index];
+      const point = stellarPoint(star, particle);
+      // Escaped stars continue on their trajectories; only distant light fades from view.
+      const distance = Math.hypot(star.x, star.y, star.z);
+      const visibility = Math.min(1, Math.max(0, (7 - distance) / 3)) * (1 - blend) + blend;
+      const tone = particle.tone < 0.12 ? 2 : particle.tone < 0.42 ? 1 : 0;
+      const size = particle.spriteSize * (0.72 + zoom * 0.28);
+      const presence = visibility * (star.galaxy === 1 ? Math.min(1, reveal * 3) : 1);
+      const nearestCore = Math.min(Math.hypot(star.x - coreA.x, star.y - coreA.y), Math.hypot(star.x - coreB.x, star.y - coreB.y));
+      const alpha = particle.alpha * presence * (1 + 0.6 * starburst * Math.max(0, 1 - nearestCore / 0.7));
+      const hazeAlpha = index % 3 === 0 ? particle.alpha * presence * gas * 0.1 : 0;
+      if (canvasState.gpu) {
+        if (hazeAlpha > 0.003) canvasState.gpu.sprite(11, point.x, point.y, size * 5.5, hazeAlpha);
+        canvasState.gpu.sprite(particle.spriteIndex, point.x, point.y, size, alpha);
+        return;
+      }
+      if (hazeAlpha > 0.003) {
+        context.globalAlpha = hazeAlpha;
+        context.drawImage(canvasState.hazeSprite, point.x - size * 2.75, point.y - size * 2.75, size * 5.5, size * 5.5);
+      }
+      context.globalAlpha = Math.min(1, alpha);
+      context.drawImage(canvasState.starSprites[tone][particle.variant], point.x - size / 2, point.y - size / 2, size, size);
+    });
+    context.restore();
+    const frame = merger.nodeFrame;
+    merger.nodes.forEach(({ node, particle, match, targetX, targetY }) => {
+      const point = stellarPoint(encounter.particles[particle], merger.sprites[particle]);
+      const dx = (point.x - frame.x - targetX) * (1 - blend);
+      const dy = (point.y - frame.y - targetY) * (1 - blend);
+      node.style.translate = `${dx.toFixed(2)}px ${dy.toFixed(2)}px`;
+      node.style.opacity = match ? "1" : String(Math.max(0, 1 - merger.progress * 1.5));
+      node.style.visibility = !match && merger.progress >= 2 / 3 ? "hidden" : "";
+    });
+    if (merger.progress >= 1) {
+      elements.hero.classList.remove("is-encounter-choreography");
+      elements.hero.dataset.galaxyActivity = "settled";
+      if (!merger.settled) {
+        merger.settled = true;
+        if (elements.motion) { elements.motion.disabled = true; elements.motion.textContent = "Merge complete"; }
+        scheduleLabelCollisions({ updateFocus: true });
+      }
     }
-    return merger.progress;
-  }
-
-  function mergerOrbit(progress) {
-    const approach = Math.min(1, Math.max(0, progress / 0.78));
-    const angle = -0.58 + approach * Math.PI * 3.6;
-    const separation = Math.pow(1 - approach, 1.18);
-    return { angle, approach, separation };
+    encounter.cores.forEach((core, index) => {
+      const point = project(core);
+      point.x += (centerX - point.x) * blend;
+      point.y += (centerY - point.y) * blend;
+      drawNucleus(context, point.x, point.y, Math.min(radiusX, radiusY) * 0.3,
+        index === 1 ? Math.min(1, reveal * 3) : 1);
+    });
   }
 
   function drawGalaxy(time) {
     const context = canvasState.context;
     if (!context || !canvasState.width || !canvasState.height) return;
+    const delta = canvasState.lastDraw && shouldAnimateGalaxy()
+      ? Math.min(0.1, Math.max(0, (time - canvasState.lastDraw) / 1000)) : 0;
+    canvasState.lastDraw = time;
+    canvasState.elapsed += delta;
+    if (canvasState.formation < 1) setFormation(canvasState.formation + delta / FORMATION_SECONDS);
+    if (canvasState.release < 1) canvasState.release = Math.min(1, canvasState.release + delta / 1.4);
+    updateOrbitingNodes();
     const parallax = canvasState.parallax;
-    const mergerProgress = updateMerger(time);
-    if (!reducedMotion.matches) {
-      parallax.x += (parallax.targetX - parallax.x) * 0.075;
-      parallax.y += (parallax.targetY - parallax.y) * 0.075;
-    } else {
+    if (!reducedMotion.matches && !canvasState.paused) {
+      // Match the former 30 fps easing without speeding up on high-refresh displays.
+      const easing = 1 - Math.pow(1 - 0.075, delta * 30);
+      parallax.x += (parallax.targetX - parallax.x) * easing;
+      parallax.y += (parallax.targetY - parallax.y) * easing;
+    } else if (reducedMotion.matches) {
       parallax.x = 0;
       parallax.y = 0;
     }
-    elements.hero.style.setProperty("--parallax-x", `${parallax.x.toFixed(2)}px`);
-    elements.hero.style.setProperty("--parallax-y", `${parallax.y.toFixed(2)}px`);
+    for (const axis of ["x", "y"]) {
+      const value = `${parallax[axis].toFixed(2)}px`;
+      if (elements.hero.style.getPropertyValue(`--parallax-${axis}`) !== value) {
+        elements.hero.style.setProperty(`--parallax-${axis}`, value);
+      }
+    }
+    canvasState.gpu?.begin();
     context.setTransform(canvasState.dpr, 0, 0, canvasState.dpr, 0, 0);
-    context.clearRect(0, 0, canvasState.width, canvasState.height);
-
-    canvasState.stars.forEach((star) => {
-      const pulse = reducedMotion.matches ? 1 : 0.78 + Math.sin(time * 0.0007 + star.phase) * 0.22;
+    if (!canvasState.gpu || state.selected || canvasState.hadSelection) {
+      context.clearRect(0, 0, canvasState.width, canvasState.height);
+    }
+    canvasState.hadSelection = Boolean(state.selected);
+    const clock = canvasState.elapsed * 1000;
+    const gpuOrbit = canvasState.gpu && canvasState.release >= 1
+      && !(canvasState.merger.target && canvasState.merger.encounter && !reducedMotion.matches);
+    if (!gpuOrbit) canvasState.stars.forEach((star) => {
+      const pulse = reducedMotion.matches ? 1 : 0.85 + Math.sin(clock * 0.0007 + star.phase) * 0.15;
+      if (canvasState.gpu) {
+        canvasState.gpu.sprite(9, star.x * canvasState.width, star.y * canvasState.height,
+          star.radius * 128 / 60, star.alpha * pulse * 0.48);
+        return;
+      }
       context.beginPath();
-      context.fillStyle = `rgba(62, 91, 80, ${star.alpha * pulse * 0.34})`;
+      context.fillStyle = `rgba(195, 216, 239, ${star.alpha * pulse * 0.48})`;
       context.arc(star.x * canvasState.width, star.y * canvasState.height, star.radius, 0, Math.PI * 2);
       context.fill();
     });
-
     const { radiusX, radiusY } = canvasState.field;
-    const systemX = canvasState.field.centerX + parallax.x;
-    const systemY = canvasState.field.centerY + parallax.y;
-    const orbit = mergerOrbit(mergerProgress);
-    const barycentricEnvelope = Math.sin(Math.PI * orbit.approach) * orbit.separation;
-    const mergerOffsetX = -Math.cos(orbit.angle) * radiusX * 0.1 * barycentricEnvelope;
-    const mergerOffsetY = -Math.sin(orbit.angle) * radiusY * 0.1 * barycentricEnvelope;
-    canvasState.mergerOffset.x = mergerOffsetX;
-    canvasState.mergerOffset.y = mergerOffsetY;
-    elements.hero.style.setProperty("--merger-x", `${mergerOffsetX.toFixed(2)}px`);
-    elements.hero.style.setProperty("--merger-y", `${mergerOffsetY.toFixed(2)}px`);
-    const centerX = systemX + mergerOffsetX;
-    const centerY = systemY + mergerOffsetY;
-    drawGeometricField(context, time, centerX, centerY, radiusX, radiusY, mergerProgress);
-    const coreGlow = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, Math.min(radiusX, radiusY) * 0.52);
-    coreGlow.addColorStop(0, "rgba(40, 100, 199, 0.16)");
-    coreGlow.addColorStop(0.3, "rgba(40, 100, 199, 0.075)");
-    coreGlow.addColorStop(1, "rgba(250, 249, 244, 0)");
-    context.fillStyle = coreGlow;
-    context.fillRect(centerX - radiusX, centerY - radiusY, radiusX * 2, radiusY * 2);
-
-    const impact = Math.exp(-Math.pow((mergerProgress - 0.78) / 0.13, 2));
-    drawParticleSet(
-      context,
-      canvasState.particles,
-      (particle) => spiralPoint(
-        particle.radius,
-        particle.arm,
-        centerX,
-        centerY,
-        radiusX,
-        radiusY,
-        particle.angleJitter,
-        particle.radialJitter
-      ),
-      time,
-      1 - mergerProgress * 0.72,
-      impact
-    );
-
-    if (mergerProgress > 0.005) {
-      const { angle, approach, separation } = orbit;
-      const dissolve = 1 - Math.max(0, (mergerProgress - 0.78) / 0.22);
-      const companionX = systemX + Math.cos(angle) * radiusX * 0.92 * separation;
-      const companionY = systemY + Math.sin(angle) * radiusY * 0.92 * separation;
-      const companionScale = 0.55 - approach * 0.09;
-      context.save();
-      for (let arm = 0; arm < 2; arm += 1) {
-        context.beginPath();
-        for (let step = 0; step <= 58; step += 1) {
-          const progress = 0.06 + step / 58 * 0.88;
-          const point = remnantPoint(
-            progress,
-            arm,
-            companionX,
-            companionY,
-            radiusX * companionScale,
-            radiusY * companionScale,
-            approach * Math.PI * 1.25
-          );
-          if (step === 0) context.moveTo(point.x, point.y);
-          else context.lineTo(point.x, point.y);
+    const centerX = canvasState.field.centerX + parallax.x;
+    const centerY = canvasState.field.centerY + parallax.y;
+    const merger = canvasState.merger;
+    if (merger.target && merger.encounter && !reducedMotion.matches) {
+      drawEncounter(context, delta, centerX, centerY, radiusX, radiusY);
+    } else {
+      if (elements.hero.classList.contains("has-stellar-encounter")) elements.hero.classList.remove("has-stellar-encounter");
+      const phase = merger.target ? "remnant" : "archive";
+      if (elements.hero.dataset.encounterPhase !== phase) elements.hero.dataset.encounterPhase = phase;
+      drawSelectedArm(context, centerX, centerY, radiusX, radiusY, merger.target);
+      if (gpuOrbit) {
+        canvasState.gpu.orbit(Boolean(merger.target), centerX, centerY, radiusX, radiusY);
+      } else {
+        if (!merger.target && canvasState.release < 1) {
+          const relax = smoothstep(0, 1, canvasState.release);
+          const gas = smoothstep(0, 0.6, relax) * 0.8;
+          drawParticleSet(context, canvasState.remnantParticles, (particle) => {
+            const angle = orbitalAngle(particle, true) - relax * 1.1;
+            const radius = (particle.radius + particle.radialJitter) * (1 + 0.4 * relax);
+            return { x: centerX + Math.cos(angle) * radius * radiusX,
+              y: centerY + Math.sin(angle) * radius * radiusY * (0.78 + 0.22 * relax),
+              alpha: (1 - relax) * (1 - relax), haze: gas, scale: 1 + 4 * gas };
+          }, clock);
         }
-        context.setLineDash(arm ? [2, 7] : []);
-        context.lineDashOffset = reducedMotion.matches ? 0 : time * -0.004;
-        context.strokeStyle = `rgba(40, 100, 199, ${0.36 * Math.max(0, dissolve)})`;
-        context.lineWidth = 0.9;
-        context.stroke();
-      }
-      context.restore();
-      drawParticleSet(
-        context,
-        canvasState.companionParticles,
-        (particle) => remnantPoint(
-          particle.radius,
-          particle.arm,
-          companionX,
-          companionY,
-          radiusX * companionScale,
-          radiusY * companionScale,
-          particle.angleJitter + approach * Math.PI * 1.25,
-          particle.radialJitter
-        ),
-        time,
-        Math.max(0, dissolve) * 0.86,
-        impact * 0.7
-      );
-      if (dissolve > 0.04) {
-        context.beginPath();
-        context.strokeStyle = `rgba(40, 100, 199, ${0.72 * dissolve})`;
-        context.lineWidth = 1.2;
-        context.ellipse(companionX, companionY, 18 + dissolve * 13, 4 + dissolve * 4, -0.18 + approach * 0.36, 0, Math.PI * 2);
-        context.stroke();
-        context.beginPath();
-        context.fillStyle = `rgba(10, 15, 15, ${0.76 * dissolve})`;
-        context.strokeStyle = `rgba(40, 100, 199, ${0.72 * dissolve})`;
-        context.lineWidth = 1.4;
-        context.arc(companionX, companionY, 3.8 + dissolve * 2.2, 0, Math.PI * 2);
-        context.fill();
-        context.stroke();
+        const particles = merger.target ? canvasState.remnantParticles : canvasState.particles;
+        drawParticleSet(context, particles, (particle) => {
+          const angle = orbitalAngle(particle, Boolean(merger.target));
+          const radius = particle.radius + particle.radialJitter;
+          const pose = merger.target ? null : formationPose(particle, angle, radius, radiusX, radiusY);
+          if (pose) {
+            return { x: centerX + Math.cos(pose.angle) * pose.radius * radiusX,
+              y: centerY + Math.sin(pose.angle) * pose.radius * pose.radiusY, alpha: pose.alpha, scale: pose.scale };
+          }
+          return { x: centerX + Math.cos(angle) * radius * radiusX,
+            y: centerY + Math.sin(angle) * radius * radiusY * (merger.target ? 0.78 : 1) };
+        }, clock);
+        const bulge = merger.target ? 1 : smoothstep(0, 0.45, canvasState.formation);
+        const corePoint = merger.target ? 1 : smoothstep(0.25, 0.7, canvasState.formation);
+        drawNucleus(context, centerX, centerY, Math.min(radiusX, radiusY) * 0.4 * (0.5 + 0.5 * bulge), bulge, corePoint);
       }
     }
-
-    if (mergerProgress > 0.01) {
-      drawParticleSet(
-        context,
-        canvasState.remnantParticles,
-        (particle) => remnantPoint(
-          particle.radius,
-          particle.arm,
-          centerX,
-          centerY,
-          radiusX * 0.92,
-          radiusY * 0.78,
-          particle.angleJitter,
-          particle.radialJitter
-        ),
-        time,
-        mergerProgress * 0.92,
-        impact * 0.4
-      );
+    canvasState.gpu?.flush();
+    if (elements.phase) {
+      const labels = { archive: "Stars in orbit", approach: "Two galaxies approaching", "first-passage": "First passage",
+        "tidal-tails": "Tidal tails", coalescence: "Cores coalescing", remnant: "A shared galaxy" };
+      const label = reducedMotion.matches ? "Motion reduced" : canvasState.paused ? "Motion paused" : labels[elements.hero.dataset.encounterPhase];
+      if (elements.phase.textContent !== label) elements.phase.textContent = label;
     }
-
-    drawMergerEvent(context, centerX, centerY, radiusX, radiusY, mergerProgress);
   }
 
-  function animateGalaxy(time) {
-    canvasState.animationFrame = window.requestAnimationFrame(animateGalaxy);
-    if (document.hidden || time - canvasState.lastFrame < 15) return;
-    canvasState.lastFrame = time;
+  function drawGalaxyIfVisible(time = performance.now()) {
+    if (!canvasState.intersectsViewport || document.hidden) return;
     drawGalaxy(time);
   }
 
-  function startGalaxy() {
+  function animateGalaxy(time) {
+    canvasState.animationFrame = 0;
+    if (!shouldAnimateGalaxy()) return;
+    drawGalaxy(time);
+    canvasState.animationFrame = window.requestAnimationFrame(animateGalaxy);
+  }
+
+  function shouldAnimateGalaxy() {
+    return canvasState.intersectsViewport && !document.hidden && !reducedMotion.matches && !canvasState.paused
+      && !(canvasState.merger.encounter && canvasState.merger.progress >= 1);
+  }
+
+  function stopGalaxy() {
     window.cancelAnimationFrame(canvasState.animationFrame);
+    canvasState.animationFrame = 0;
+  }
+
+  function syncGalaxyActivity({ drawStaticFrame = true } = {}) {
+    stopGalaxy();
+    canvasState.lastDraw = 0;
+    if (reducedMotion.matches) {
+      setMergerTarget(canvasState.merger.target);
+      elements.hero.classList.remove("is-merging");
+    }
+    if (elements.motion) {
+      elements.motion.disabled = reducedMotion.matches || Boolean(canvasState.merger.encounter && canvasState.merger.settled);
+      elements.motion.textContent = canvasState.merger.encounter && canvasState.merger.settled ? "Merge complete" : canvasState.paused ? "Resume motion" : "Pause motion";
+      elements.motion.setAttribute("aria-pressed", String(canvasState.paused));
+    }
+    if (elements.replay) elements.replay.disabled = reducedMotion.matches;
+    const active = shouldAnimateGalaxy();
+    elements.hero.dataset.galaxyActivity = active ? "running" : "paused";
+    if (drawStaticFrame) drawGalaxyIfVisible();
+    if (active) canvasState.animationFrame = window.requestAnimationFrame(animateGalaxy);
+  }
+
+  function startGalaxy() {
+    stopGalaxy();
     canvasState.startedAt = performance.now();
     resizeCanvas();
-    if (!reducedMotion.matches) canvasState.animationFrame = window.requestAnimationFrame(animateGalaxy);
+    syncGalaxyActivity({ drawStaticFrame: false });
+  }
+
+  function observeGalaxyVisibility() {
+    const heroRect = elements.hero.getBoundingClientRect();
+    canvasState.intersectsViewport = heroRect.bottom > 0 && heroRect.top < window.innerHeight;
+    if (!("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver((entries) => {
+      const intersectsViewport = Boolean(entries[0]?.isIntersecting);
+      if (intersectsViewport === canvasState.intersectsViewport) return;
+      canvasState.intersectsViewport = intersectsViewport;
+      syncGalaxyActivity();
+    });
+    observer.observe(elements.hero);
   }
 
   function nodePosition(index, total) {
@@ -652,7 +1238,7 @@
     const ring = Math.floor(index / geometry.arms);
     const progress = rings <= 1 ? 0.5 : (ring + 0.32) / (rings - 0.2);
     const radius = 0.3 + progress * 0.65;
-    const point = spiralPoint(radius, arm, geometry.centerX * 100, geometry.centerY * 100, geometry.radiusX * 100, geometry.radiusY * 100);
+    const point = spiralPoint(radius, arm, geometry.centerX * 100, geometry.centerY * 100, geometry.radiusX * 100, geometry.radiusY * 100, orbitalOffset(radius) + (canvasState.formationNodes ? formationSpin(radius) : 0));
     return {
       angle: point.angle,
       arm,
@@ -729,15 +1315,15 @@
       opacityStops = isVisible
         ? [from.opacity, Math.max(0.48, from.opacity), 0.92, 1]
         : [from.opacity, Math.max(0.16, from.opacity * 0.82), Math.max(0.1, from.opacity * 0.3), 0.075];
-      duration = 2700;
+      duration = 1050;
     } else {
       first = orbitalNodePosition(from, direction * -0.72, wasFiltered ? 0.88 : 0.98);
       second = orbitalNodePosition(to, direction * 0.34, 1.08);
       opacityStops = [from.opacity, Math.max(0.34, from.opacity), 0.82, 1];
-      duration = 2050;
+      duration = 900;
     }
 
-    const delay = Math.min(390, index * 22);
+    const delay = Math.min(180, index * 10);
     node.animate([
       { left: `${from.x}%`, opacity: opacityStops[0], top: `${from.y}%` },
       { easing: "cubic-bezier(.42, 0, .58, 1)", left: `${first.x}%`, opacity: opacityStops[1], offset: 0.32, top: `${first.y}%` },
@@ -768,49 +1354,222 @@
 
   function resolveLabelCollisions() {
     if (elements.field.hidden) return;
+    const startedAt = performance.now();
+    elements.field.dataset.labelLayoutState = "running";
     const fieldRect = elements.field.getBoundingClientRect();
-    const accepted = [];
-    const nodes = [...nodeElements.values()]
+    // The field extends behind the introduction at tablet and desktop sizes.
+    // Reserve the reading/search area as well as other labels when placing text.
+    const protectedRects = [elements.hero.querySelector(".galaxy-copy"), elements.tuner]
+      .filter(Boolean)
+      .map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width > 0 && rect.height > 0);
+    const narrow = fieldRect.width <= 480;
+    const nudges = narrow
+      ? [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70, -84, 84, -98, 98, -112, 112, -126, 126, -140, 140, -154, 154, -168, 168, -182, 182]
+      : [0, -16, 16, -30, 30, -46, 46, -62, 62];
+    const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16");
+    const descriptors = [...nodeElements.values()]
       .filter((node) => !node.classList.contains("is-muted"))
-      .sort((left, right) => Number(right.dataset.readingMinutes) - Number(left.dataset.readingMinutes));
-
-    nodes.forEach((node) => {
+      .map((node) => {
       const label = node.querySelector(".galaxy-node__label");
-      if (!label) return;
+      if (!label) return null;
+      const nodeRect = node.getBoundingClientRect();
+      const labelRect = label.getBoundingClientRect();
+      const nodeStyle = getComputedStyle(node);
+      const nodeSize = Number.parseFloat(nodeStyle.getPropertyValue("--node-size"))
+        * rootFontSize;
+      const centerX = nodeRect.left + nodeRect.width / 2;
+      const centerY = nodeRect.top + nodeRect.height / 2;
+      const labelWidth = labelRect.width;
+      const labelHeight = labelRect.height;
       const current = node.dataset.labelSide || "right";
       const alternatives = [current, "right", "left", "above", "below"].filter((side, index, values) => values.indexOf(side) === index);
-      const nudges = [0, -16, 16, -30, 30];
-      let best = { nudgeX: 0, nudgeY: 0, side: current, score: Number.POSITIVE_INFINITY, rect: null };
+      const candidates = [];
 
       alternatives.forEach((side) => {
-        nudges.forEach((nudge) => {
-          const vertical = side === "left" || side === "right";
+        const vertical = side === "left" || side === "right";
+        const axisStart = vertical ? centerY - labelHeight / 2 : centerX - labelWidth / 2;
+        const labelLength = vertical ? labelHeight : labelWidth;
+        // Edge candidates let labels clear the copy without moving their nodes.
+        const clearanceNudges = protectedRects.flatMap((rect) => [
+          (vertical ? rect.top : rect.left) - 8 - labelLength - axisStart,
+          (vertical ? rect.bottom : rect.right) + 8 - axisStart
+        ]);
+        [...new Set([...nudges, ...clearanceNudges])].forEach((nudge) => {
           const nudgeX = vertical ? 0 : nudge;
           const nudgeY = vertical ? nudge : 0;
-          node.dataset.labelSide = side;
-          label.style.setProperty("--label-nudge-x", `${nudgeX}px`);
-          label.style.setProperty("--label-nudge-y", `${nudgeY}px`);
-          const rect = label.getBoundingClientRect();
-          const overflow = Math.max(0, fieldRect.left + 3 - rect.left)
-            + Math.max(0, rect.right - fieldRect.right + 3)
-            + Math.max(0, fieldRect.top + 3 - rect.top)
-            + Math.max(0, rect.bottom - fieldRect.bottom + 3);
-          const collisions = accepted.reduce((total, acceptedRect) => total + overlapArea(rect, acceptedRect), 0);
-          const score = overflow * 120 + collisions + Math.abs(nudge) * 0.04;
-          if (score < best.score) best = { nudgeX, nudgeY, side, score, rect };
+          const horizontalGap = nodeSize * 0.52;
+          const verticalGap = nodeSize * 0.45;
+          let left = centerX + horizontalGap;
+          let top = centerY - labelHeight / 2 + nudgeY;
+          if (side === "left") left = centerX - horizontalGap - labelWidth;
+          if (side === "above") {
+            left = centerX - labelWidth / 2 + nudgeX;
+            top = centerY - verticalGap - labelHeight;
+          }
+          if (side === "below") {
+            left = centerX - labelWidth / 2 + nudgeX;
+            top = centerY + verticalGap;
+          }
+          const rect = {
+            bottom: top + labelHeight,
+            height: labelHeight,
+            left,
+            right: left + labelWidth,
+            top,
+            width: labelWidth
+          };
+          const inBounds = rect.left >= fieldRect.left + 3
+            && rect.right <= fieldRect.right - 3
+            && rect.top >= fieldRect.top + 3
+            && rect.bottom <= fieldRect.bottom - 3;
+          if (!inBounds) return;
+          if (protectedRects.some((protectedRect) => overlapArea(rect, protectedRect, 4) > 0)) return;
+          const sideCost = side === current ? 0 : (side === "left" || side === "right") === (current === "left" || current === "right") ? 1.2 : 2.4;
+          candidates.push({
+            cost: sideCost + Math.abs(nudge) * 0.012,
+            nudgeX,
+            nudgeY,
+            rect,
+            side
+          });
         });
       });
 
-      node.dataset.labelSide = best.side;
-      label.style.setProperty("--label-nudge-x", `${best.nudgeX}px`);
-      label.style.setProperty("--label-nudge-y", `${best.nudgeY}px`);
-      accepted.push(label.getBoundingClientRect());
+      candidates.sort((left, right) => left.cost - right.cost);
+      return {
+        candidates,
+        label,
+        minutes: Number(node.dataset.readingMinutes),
+        node
+      };
+    })
+      .filter(Boolean)
+      .sort((left, right) => left.candidates.length - right.candidates.length || right.minutes - left.minutes);
+
+    const placements = [];
+    descriptors.forEach((descriptor) => {
+      const best = descriptor.candidates.reduce((choice, candidate) => {
+        const collisions = placements.reduce((total, placement) => total + overlapArea(candidate.rect, placement.candidate.rect, 2), 0);
+        const score = collisions * 1000 + candidate.cost;
+        return !choice || score < choice.score ? { candidate, score } : choice;
+      }, null);
+      if (best) placements.push({ ...descriptor, candidate: best.candidate });
+    });
+
+    const collisionScore = (candidate, index, ceiling = Number.POSITIVE_INFINITY) => {
+      let total = 0;
+      for (let candidateIndex = 0; candidateIndex < placements.length; candidateIndex += 1) {
+        if (candidateIndex === index) continue;
+        total += overlapArea(candidate.rect, placements[candidateIndex].candidate.rect, 2);
+        if (total >= ceiling) break;
+      }
+      return total;
+    };
+
+    for (let pass = 0; pass < placements.length; pass += 1) {
+      let moved = false;
+      placements.forEach((placement, index) => {
+        const currentCollision = collisionScore(placement.candidate, index);
+        if (currentCollision <= 0) return;
+        let bestCandidate = placement.candidate;
+        let bestCollision = currentCollision;
+        let bestScore = currentCollision * 1000 + placement.candidate.cost;
+        for (const candidate of placement.candidates) {
+          const collision = collisionScore(candidate, index, bestCollision || Number.POSITIVE_INFINITY);
+          const score = collision * 1000 + candidate.cost;
+          if (score >= bestScore) continue;
+          bestCandidate = candidate;
+          bestCollision = collision;
+          bestScore = score;
+          if (collision === 0) break;
+        }
+        if (bestCandidate === placement.candidate) return;
+        placement.candidate = bestCandidate;
+        moved = true;
+      });
+      if (!moved) break;
+    }
+
+    placements.forEach(({ candidate, label, node }) => {
+      node.dataset.labelSide = candidate.side;
+      label.style.setProperty("--label-nudge-x", `${candidate.nudgeX}px`);
+      label.style.setProperty("--label-nudge-y", `${candidate.nudgeY}px`);
+    });
+
+    let overlapCount = 0;
+    let clippedCount = descriptors.length - placements.length;
+    const accepted = placements.map((placement) => placement.candidate.rect);
+    accepted.forEach((rect, index) => {
+      if (rect.left < fieldRect.left + 2 || rect.right > fieldRect.right - 2
+        || rect.top < fieldRect.top + 2 || rect.bottom > fieldRect.bottom - 2) clippedCount += 1;
+      for (let candidate = index + 1; candidate < accepted.length; candidate += 1) {
+        if (overlapArea(rect, accepted[candidate], 2) > 0) overlapCount += 1;
+      }
+    });
+    elements.field.dataset.labelOverlapCount = String(overlapCount);
+    elements.field.dataset.labelClippedCount = String(clippedCount);
+    elements.field.dataset.labelLayoutMs = (performance.now() - startedAt).toFixed(2);
+    elements.field.dataset.labelPlacementCount = String(placements.length);
+    elements.field.dataset.labelLayoutRuns = String(Number(elements.field.dataset.labelLayoutRuns || "0") + 1);
+    elements.field.dataset.labelLayoutState = "settled";
+  }
+
+  function scheduleLabelCollisions({ delay = 0, updateFocus = false } = {}) {
+    window.clearTimeout(layoutTimer);
+    window.cancelAnimationFrame(layoutFrame);
+    layoutTimer = 0;
+    layoutFrame = 0;
+    elements.field.dataset.labelLayoutState = "scheduled";
+    // Measure once the particle-bound nodes reach their readable result positions.
+    if (canvasState.merger.encounter && !canvasState.merger.settled) return;
+    const queueFrame = () => {
+      layoutTimer = 0;
+      layoutFrame = window.requestAnimationFrame(() => {
+        layoutFrame = 0;
+        resolveLabelCollisions();
+        if (updateFocus) positionFocus();
+      });
+    };
+    if (delay > 0) layoutTimer = window.setTimeout(queueFrame, delay);
+    else queueFrame();
+  }
+
+  function syncCategoryRailAffordance() {
+    const rail = elements.categories;
+    const overflow = rail.scrollWidth - rail.clientWidth;
+    if (overflow <= 2) {
+      rail.dataset.railState = "fit";
+      elements.tuner.dataset.categoryRailState = "fit";
+      return;
+    }
+    const atStart = rail.scrollLeft <= 2;
+    const atEnd = rail.scrollLeft >= overflow - 2;
+    rail.dataset.railState = atStart ? "start" : atEnd ? "end" : "middle";
+    elements.tuner.dataset.categoryRailState = rail.dataset.railState;
+  }
+
+  function revealActiveCategory() {
+    if (!mobileLayout.matches) return;
+    const active = state.savedOnly
+      ? elements.savedFilter
+      : elements.categories.querySelector(`button[data-category="${CSS.escape(state.category)}"]`);
+    if (!active) return;
+    window.requestAnimationFrame(() => {
+      const railRect = elements.categories.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      const centeredLeft = elements.categories.scrollLeft
+        + activeRect.left - railRect.left
+        - (railRect.width - activeRect.width) / 2;
+      elements.categories.scrollLeft = Math.max(0, centeredLeft);
+      syncCategoryRailAffordance();
     });
   }
 
   function createNode(post, index) {
     const position = nodePosition(index, posts.length);
     const minutes = minutesFor(post);
+    const visibleLabel = nodeLabel(post);
     const node = document.createElement("button");
     node.type = "button";
     node.className = "galaxy-node";
@@ -823,43 +1582,15 @@
     node.style.setProperty("--node-size", `${(1.03 + minutes * 0.105).toFixed(3)}rem`);
     node.style.setProperty("--node-x", `${position.x.toFixed(3)}%`);
     node.style.setProperty("--node-y", `${position.y.toFixed(3)}%`);
-    node.setAttribute("aria-label", `${post.title}. ${post.date}, ${displayCategory(post.category)}, ${post.readingTime || "reading time unavailable"}.`);
+    node.setAttribute("aria-label", `${visibleLabel}. ${post.title}. ${post.date}, ${displayCategory(post.category)}, ${post.readingTime || "reading time unavailable"}.`);
     node.setAttribute("aria-pressed", "false");
     node.title = post.title;
-    node.append(text("span", "galaxy-node__label", nodeLabel(post)));
+    node.append(text("span", "galaxy-node__label", visibleLabel));
     nodeElements.set(post.slug, node);
     elements.nodes.append(node);
   }
 
-  function createEntry(post) {
-    const entry = document.createElement("article");
-    const source = heroSource(post);
-    entry.className = `galaxy-entry${source ? " has-media" : ""}`;
-    entry.dataset.slug = post.slug;
-    entry.dataset.blogSlug = post.slug;
-    entry.dataset.blogSelected = "false";
-    entry.style.setProperty("--entry-color", categoryColors[post.category] || categoryColors.technical);
-
-    const meta = text("p", "galaxy-entry__meta", displayCategory(post.category));
-    const date = text("time", "", post.date);
-    date.dateTime = post.date;
-    meta.append(date, text("span", "", post.readingTime || ""));
-
-    const body = document.createElement("div");
-    body.className = "galaxy-entry__body";
-    const heading = document.createElement("h3");
-    const headingLink = text("a", "", post.title);
-    headingLink.href = articleUrl(post);
-    heading.append(headingLink);
-    body.append(heading, text("p", "galaxy-entry__summary", post.summary || ""));
-
-    if (post.topics?.length) {
-      const topics = document.createElement("p");
-      topics.className = "galaxy-entry__topics";
-      topics.setAttribute("aria-label", "Topics");
-      post.topics.slice(0, 7).forEach((topic) => topics.append(text("span", "", topic)));
-      body.append(topics);
-    }
+  function createEntryActions(post) {
     const actions = document.createElement("p");
     actions.className = "galaxy-entry__actions";
     const read = text("a", "", "Read entry");
@@ -872,7 +1603,62 @@
     bookmark.dataset.bookmarkSlug = post.slug;
     bookmark.setAttribute("aria-pressed", String(bookmarks.has(post.slug)));
     actions.append(read, share, bookmark);
-    body.append(actions);
+    return actions;
+  }
+
+  function enhanceEntry(entry, post) {
+    entry.dataset.slug = post.slug;
+    entry.dataset.blogSlug = post.slug;
+    entry.dataset.blogSelected = "false";
+    entry.style.setProperty("--entry-color", categoryColors[post.category] || categoryColors.technical);
+
+    const body = entry.querySelector(".galaxy-entry__body");
+    if (body && !body.querySelector(".galaxy-entry__actions")) body.append(createEntryActions(post));
+
+    const media = entry.querySelector(".galaxy-entry__media");
+    const image = media?.querySelector("img");
+    entry.classList.toggle("has-media", Boolean(image));
+    entry.dataset.hasMedia = String(Boolean(image));
+    if (image && !observedEntryImages.has(image)) {
+      const removeBrokenMedia = () => {
+        media.remove();
+        entry.classList.remove("has-media");
+        entry.dataset.hasMedia = "false";
+      };
+      image.addEventListener("error", removeBrokenMedia, { once: true });
+      observedEntryImages.add(image);
+      if (image.complete && image.currentSrc && image.naturalWidth === 0) removeBrokenMedia();
+    }
+
+    entryElements.set(post.slug, entry);
+    return entry;
+  }
+
+  function createEntry(post) {
+    const entry = document.createElement("article");
+    const source = heroSource(post);
+    entry.className = "galaxy-entry";
+
+    const meta = text("p", "galaxy-entry__meta", displayCategory(post.category));
+    const date = text("time", "", post.date);
+    date.dateTime = post.date;
+    meta.append(date, text("span", "", post.readingTime || ""));
+
+    const body = document.createElement("div");
+    body.className = "galaxy-entry__body";
+    const heading = document.createElement(entryHeadingTag);
+    const headingLink = text("a", "", post.title);
+    headingLink.href = articleUrl(post);
+    heading.append(headingLink);
+    body.append(heading, text("p", "galaxy-entry__summary", post.summary || ""));
+
+    if (post.topics?.length) {
+      const topics = document.createElement("ul");
+      topics.className = "galaxy-entry__topics";
+      topics.setAttribute("aria-label", "Topics");
+      post.topics.forEach((topic) => topics.append(text("li", "", topic)));
+      body.append(topics);
+    }
     entry.append(meta, body);
 
     if (source) {
@@ -885,23 +1671,59 @@
       image.alt = post.heroAlt || "";
       image.loading = "lazy";
       image.decoding = "async";
-      image.addEventListener("error", () => {
-        media.remove();
-        entry.classList.remove("has-media");
-      }, { once: true });
       media.append(image);
       entry.append(media);
     }
 
-    entryElements.set(post.slug, entry);
-    elements.list.append(entry);
+    return enhanceEntry(entry, post);
+  }
+
+  function syncEntries() {
+    entryElements.clear();
+    const existingEntries = new Map();
+    entryLists.forEach((list) => {
+      [...list.querySelectorAll(":scope > article")].forEach((entry) => {
+        const slug = String(entry.dataset.blogSlug || entry.dataset.slug || "").trim();
+        if (slug && !existingEntries.has(slug)) existingEntries.set(slug, entry);
+      });
+    });
+
+    const orderedEntries = new Map(entryLists.map((list) => [list, []]));
+    posts.forEach((post) => {
+      const existing = existingEntries.get(post.slug);
+      orderedEntries.get(listFor(post)).push(existing ? enhanceEntry(existing, post) : createEntry(post));
+    });
+    const expectedEntries = new Set([...orderedEntries.values()].flat());
+    entryLists.forEach((list) => {
+      [...list.children].forEach((child) => {
+        if (!expectedEntries.has(child)) child.remove();
+      });
+    });
+    orderedEntries.forEach((entries, list) => {
+      entries.forEach((entry, index) => {
+        const current = list.children[index];
+        if (current !== entry) list.insertBefore(entry, current || null);
+      });
+    });
+  }
+
+  function syncGroups(visibleSlugs, filtered) {
+    if (featuredBand) featuredBand.hidden = filtered;
+    entryLists.forEach((list) => {
+      const group = list.closest("[data-galaxy-group]");
+      if (!group) return;
+      const visibleCount = posts.filter((post) => listFor(post) === list && visibleSlugs.has(post.slug)).length;
+      group.hidden = visibleCount === 0;
+      const count = group.querySelector("[data-galaxy-group-count]");
+      if (count) count.textContent = String(visibleCount);
+    });
   }
 
   function createCategories() {
     const counts = new Map();
     posts.forEach((post) => counts.set(post.category, (counts.get(post.category) || 0) + 1));
     const categories = [...counts].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
-    [["all", posts.length], ...categories].forEach(([category, count]) => {
+    const appendCategory = ([category, count]) => {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.category = category;
@@ -909,11 +1731,49 @@
       button.textContent = `${category === "all" ? "all writing" : displayCategory(category)} ${count}`;
       button.setAttribute("aria-pressed", String(category === state.category));
       elements.categories.append(button);
+    };
+
+    appendCategory(["all", posts.length]);
+
+    const savedButton = document.createElement("button");
+    savedButton.type = "button";
+    savedButton.dataset.savedFilter = "";
+    savedButton.style.setProperty("--node-color", categoryColors.technical);
+    savedButton.append(
+      text("span", "galaxy-saved-filter__label", "saved reading"),
+      text("span", "galaxy-saved-filter__count", "0")
+    );
+    elements.categories.append(savedButton);
+    categories.forEach(appendCategory);
+    elements.categories.setAttribute("aria-label", "Filter writing by category or saved status");
+    elements.savedFilter = savedButton;
+
+    const savedStatus = text("output", "galaxy-saved-status", "0 saved entries");
+    savedStatus.id = "galaxy-saved-count";
+    savedStatus.setAttribute("aria-live", "polite");
+    elements.categories.after(savedStatus);
+    elements.savedStatus = savedStatus;
+  }
+
+  function updateBookmarkControls() {
+    entryLists.flatMap((list) => [...list.querySelectorAll("button[data-bookmark-slug]")]).forEach((button) => {
+      const bookmarked = bookmarks.has(button.dataset.bookmarkSlug);
+      button.setAttribute("aria-pressed", String(bookmarked));
+      button.textContent = bookmarked ? "Bookmarked" : "Bookmark";
     });
   }
 
+  function updateSavedFilter() {
+    const savedCount = posts.filter((post) => bookmarks.has(post.slug)).length;
+    const noun = savedCount === 1 ? "entry" : "entries";
+    elements.savedFilter?.setAttribute("aria-pressed", String(state.savedOnly));
+    elements.savedFilter?.removeAttribute("aria-label");
+    const visibleCount = elements.savedFilter?.querySelector(".galaxy-saved-filter__count");
+    if (visibleCount) visibleCount.textContent = String(savedCount);
+    if (elements.savedStatus) elements.savedStatus.textContent = `${savedCount} saved ${noun}`;
+  }
+
   function positionFocus() {
-    window.clearTimeout(focusTimer);
     const node = state.selected ? nodeElements.get(state.selected) : null;
     if (!node || elements.focus.hidden) return;
     const fieldRect = elements.field.getBoundingClientRect();
@@ -946,11 +1806,84 @@
       left = anchorX - popupWidth / 2;
       top = nodeTop - gap - popupHeight;
     }
+    const headerBottom = document.querySelector("#site-topbar")?.getBoundingClientRect().bottom || 0;
+    const safeViewportTop = headerBottom + 8;
+    const minimumTop = Math.max(margin, safeViewportTop - fieldRect.top);
+    const maximumTop = Math.min(
+      fieldRect.height - popupHeight - margin,
+      window.innerHeight - fieldRect.top - popupHeight - 8
+    );
     left = Math.max(margin, Math.min(fieldRect.width - popupWidth - margin, left));
-    top = Math.max(margin, Math.min(fieldRect.height - popupHeight - margin, top));
+    top = Math.max(minimumTop, Math.min(Math.max(minimumTop, maximumTop), top));
     elements.focus.style.setProperty("--focus-left", `${left}px`);
     elements.focus.style.setProperty("--focus-top", `${top}px`);
     elements.focus.dataset.placement = placement;
+  }
+
+  function cancelFocusFraming() {
+    window.cancelAnimationFrame(focusFrame);
+    window.clearTimeout(focusTimer);
+    focusFrame = 0;
+    focusTimer = 0;
+    focusFrameGeneration += 1;
+    document.documentElement.removeAttribute("data-galaxy-focus-framing");
+  }
+
+  function scheduleFocusFraming() {
+    cancelFocusFraming();
+    if (elements.focus.hidden || !state.selected) return;
+    const generation = focusFrameGeneration;
+    const root = document.documentElement;
+    root.dataset.galaxyFocusFraming = "true";
+    elements.focus.dataset.frameState = "framing";
+    let attempts = 0;
+    let previousTop = null;
+    let stableFrames = 0;
+
+    const settle = () => {
+      if (generation !== focusFrameGeneration || elements.focus.hidden || !state.selected) return;
+      attempts += 1;
+      positionFocus();
+      const headerBottom = document.querySelector("#site-topbar")?.getBoundingClientRect().bottom || 0;
+      let bounds = elements.focus.getBoundingClientRect();
+      const safeTop = headerBottom + 8;
+      const safeBottom = window.innerHeight - 8;
+      const delta = bounds.top < safeTop
+        ? bounds.top - safeTop
+        : bounds.bottom > safeBottom
+          ? bounds.bottom - safeBottom
+          : 0;
+      if (Math.abs(delta) > 1) {
+        window.scrollTo({ left: window.scrollX, top: window.scrollY + delta, behavior: "auto" });
+        positionFocus();
+        bounds = elements.focus.getBoundingClientRect();
+      }
+      const fieldBounds = elements.field.getBoundingClientRect();
+      const safelyFramed = bounds.top >= safeTop - 1
+        && bounds.bottom <= safeBottom + 1
+        && bounds.top >= fieldBounds.top - 1
+        && bounds.bottom <= fieldBounds.bottom + 1;
+      const stable = previousTop !== null && Math.abs(bounds.top - previousTop) <= 0.5;
+      stableFrames = safelyFramed && stable ? stableFrames + 1 : 0;
+      previousTop = bounds.top;
+      elements.focus.dataset.frameAttempts = String(attempts);
+      if (stableFrames >= 2 || attempts >= 10) {
+        elements.focus.dataset.frameState = safelyFramed ? "settled" : "unframed";
+        root.removeAttribute("data-galaxy-focus-framing");
+        window.clearTimeout(focusTimer);
+        focusFrame = 0;
+        focusTimer = 0;
+        return;
+      }
+      focusFrame = window.requestAnimationFrame(settle);
+    };
+
+    focusFrame = window.requestAnimationFrame(settle);
+    focusTimer = window.setTimeout(() => {
+      if (generation !== focusFrameGeneration || elements.focus.dataset.frameState === "settled") return;
+      window.cancelAnimationFrame(focusFrame);
+      focusFrame = window.requestAnimationFrame(settle);
+    }, 240);
   }
 
   function renderFocus() {
@@ -962,8 +1895,9 @@
       entry.dataset.blogSelected = String(selected);
     });
     if (!post) {
+      cancelFocusFraming();
       elements.focus.hidden = true;
-      drawGalaxy(performance.now());
+      drawGalaxyIfVisible();
       return;
     }
     elements.focusMeta.textContent = `${post.date} · ${displayCategory(post.category)} · ${post.readingTime || "reading time unavailable"}`;
@@ -973,19 +1907,34 @@
     elements.focusTopics.hidden = !(post.topics || []).length;
     elements.focusLink.href = articleUrl(post);
     elements.focus.hidden = false;
-    drawGalaxy(performance.now());
+    drawGalaxyIfVisible();
     positionFocus();
-    requestAnimationFrame(positionFocus);
-    focusTimer = window.setTimeout(positionFocus, 180);
+    scheduleFocusFraming();
   }
 
   function render() {
     const visible = posts.filter(matches);
     const visibleSlugs = new Set(visible.map((post) => post.slug));
-    if (state.selected && !visibleSlugs.has(state.selected)) state.selected = "";
-    const filtered = state.category !== "all" || Boolean(normalize(state.query));
+    const activeEntry = document.activeElement instanceof Element
+      ? document.activeElement.closest(".galaxy-entry")
+      : null;
+    const activeSlug = String(activeEntry?.dataset.slug || "");
+    // Entries read top to bottom across the writing and case-study lists.
+    const listOrder = entryLists.flatMap((list) => [...list.querySelectorAll(":scope > article")].map((entry) => entry.dataset.slug));
+    const previouslyVisibleSlugs = listOrder.filter((slug) => !entryElements.get(slug)?.hidden);
+    const activeVisibleIndex = previouslyVisibleSlugs.indexOf(activeSlug);
+    const needsSavedFocusHandoff = state.savedOnly
+      && activeVisibleIndex >= 0
+      && !visibleSlugs.has(activeSlug);
+    if (state.selected && !visibleSlugs.has(state.selected)) {
+      state.selected = "";
+      writeUrl("replaceState");
+    }
+    const filtered = state.category !== "all" || state.savedOnly || Boolean(normalize(state.query));
+    // A search or filter owns the galaxy: land any formation at once.
+    if (filtered) completeFormation();
     const wasFiltered = elements.hero.dataset.merger === "remnant";
-    const canChoreograph = hasRendered && !reducedMotion.matches && typeof Element.prototype.animate === "function";
+    const canChoreograph = !filtered && hasRendered && !reducedMotion.matches && !canvasState.paused && typeof Element.prototype.animate === "function";
     const fieldRect = canChoreograph ? elements.field.getBoundingClientRect() : null;
     const startingPositions = new Map();
     if (canChoreograph) {
@@ -1002,6 +1951,9 @@
         : nodePosition(index, posts.length);
       const slug = post.slug;
       const isVisible = visibleSlugs.has(slug);
+      node.style.translate = "";
+      node.style.opacity = "";
+      node.style.visibility = filtered && !isVisible && reducedMotion.matches ? "hidden" : "";
       node.style.setProperty("--node-x", `${position.x.toFixed(3)}%`);
       node.style.setProperty("--node-y", `${position.y.toFixed(3)}%`);
       node.style.setProperty("--node-delay", "0ms");
@@ -1022,17 +1974,33 @@
       }
     });
     entryElements.forEach((entry, slug) => { entry.hidden = !visibleSlugs.has(slug); });
+    syncGroups(visibleSlugs, filtered);
+    let savedFocusTarget = null;
+    if (needsSavedFocusHandoff) {
+      const visibleInListOrder = listOrder.filter((slug) => visibleSlugs.has(slug));
+      const nextSlug = visibleInListOrder[activeVisibleIndex] || visibleInListOrder[activeVisibleIndex - 1] || "";
+      savedFocusTarget = nextSlug
+        ? entryElements.get(nextSlug)?.querySelector("button[data-bookmark-slug]")
+        : null;
+      if (!savedFocusTarget) savedFocusTarget = elements.savedFilter;
+    }
     elements.categories.querySelectorAll("button[data-category]").forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.category === state.category));
     });
+    updateSavedFilter();
     elements.count.textContent = `${visible.length} ${visible.length === 1 ? "entry" : "entries"}`;
     elements.status.textContent = visible.length
-      ? `[${visible.length} published ${visible.length === 1 ? "entry" : "entries"} · engineering, systems, and life]`
-      : "[no published entry matches that subject]";
+      ? `[${visible.length} ${state.savedOnly ? "saved " : ""}published ${visible.length === 1 ? "entry" : "entries"} · engineering, systems, and life]`
+      : `[no ${state.savedOnly ? "saved " : ""}published entry matches these filters]`;
+    elements.empty.textContent = state.savedOnly
+      ? (posts.some((post) => bookmarks.has(post.slug)) ? "No saved reading matches these filters." : "No saved reading yet. Bookmark an entry to add it to this constellation.")
+      : "No writing matches that subject yet.";
     elements.empty.hidden = visible.length !== 0;
+    savedFocusTarget?.focus({ preventScroll: true });
+    revealActiveCategory();
     elements.hero.dataset.merger = filtered ? "remnant" : "archive";
     setMergerTarget(filtered ? 1 : 0);
-    if (reducedMotion.matches) drawGalaxy(performance.now());
+    if (reducedMotion.matches) drawGalaxyIfVisible();
     renderFocus();
     window.clearTimeout(choreographyTimer);
     if (canChoreograph) {
@@ -1042,12 +2010,10 @@
     } else {
       elements.hero.classList.remove("is-node-choreography");
     }
-    window.clearTimeout(layoutTimer);
-    if (!canChoreograph) requestAnimationFrame(resolveLabelCollisions);
-    layoutTimer = window.setTimeout(() => {
-      resolveLabelCollisions();
-      positionFocus();
-    }, reducedMotion.matches ? 0 : Math.max(1400, longestChoreography + 90));
+    scheduleLabelCollisions({
+      delay: canChoreograph && !reducedMotion.matches ? longestChoreography + 60 : 0,
+      updateFocus: true
+    });
     hasRendered = true;
   }
 
@@ -1093,17 +2059,31 @@
     window.setTimeout(() => { button.textContent = original; }, 1800);
   }
 
-  function toggleBookmark(slug, button) {
+  function toggleBookmark(slug) {
     if (!posts.some((post) => post.slug === slug)) return;
     if (bookmarks.has(slug)) bookmarks.delete(slug);
     else bookmarks.add(slug);
-    const bookmarked = bookmarks.has(slug);
     saveBookmarks();
-    button.setAttribute("aria-pressed", String(bookmarked));
-    button.textContent = bookmarked ? "Bookmarked" : "Bookmark";
+    updateBookmarkControls();
+    updateSavedFilter();
+    if (state.savedOnly) render();
   }
 
   function bindEvents() {
+    elements.motion = document.getElementById("galaxy-motion");
+    elements.replay = document.getElementById("galaxy-replay");
+    elements.phase = document.getElementById("galaxy-phase");
+    document.querySelector(".galaxy-playback")?.removeAttribute("hidden");
+    elements.motion?.addEventListener("click", () => {
+      canvasState.paused = !canvasState.paused;
+      syncGalaxyActivity();
+    });
+    elements.replay?.addEventListener("click", () => {
+      canvasState.paused = false;
+      setMergerTarget(1, { replay: true });
+      syncGalaxyActivity();
+      elements.core.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
     elements.hero.addEventListener("pointermove", (event) => {
       if (reducedMotion.matches || event.pointerType === "touch") return;
       const rect = elements.hero.getBoundingClientRect();
@@ -1118,7 +2098,7 @@
       state.query = elements.search.value.slice(0, 160);
       writeUrl();
       window.clearTimeout(searchTimer);
-      searchTimer = window.setTimeout(render, reducedMotion.matches ? 0 : 420);
+      searchTimer = window.setTimeout(render, reducedMotion.matches ? 0 : (mobileLayout.matches ? 120 : 260));
     });
     elements.tuner.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -1143,21 +2123,29 @@
       elements.search.focus();
     }));
     elements.categories.addEventListener("click", (event) => {
+      const savedFilter = event.target.closest("button[data-saved-filter]");
+      if (savedFilter) {
+        state.savedOnly = !state.savedOnly;
+        writeUrl("pushState");
+        render();
+        return;
+      }
       const button = event.target.closest("button[data-category]");
       if (!button || button.dataset.category === state.category) return;
       state.category = button.dataset.category;
       writeUrl("pushState");
       render();
     });
-    elements.list.addEventListener("click", (event) => {
+    elements.categories.addEventListener("scroll", syncCategoryRailAffordance, { passive: true });
+    entryLists.forEach((list) => list.addEventListener("click", (event) => {
       const share = event.target.closest("button[data-share-slug]");
       if (share) {
         sharePost(share.dataset.shareSlug, share);
         return;
       }
       const bookmark = event.target.closest("button[data-bookmark-slug]");
-      if (bookmark) toggleBookmark(bookmark.dataset.bookmarkSlug, bookmark);
-    });
+      if (bookmark) toggleBookmark(bookmark.dataset.bookmarkSlug);
+    }));
     elements.nodes.addEventListener("click", (event) => {
       const node = event.target.closest("button[data-slug]");
       if (!node) return;
@@ -1187,16 +2175,32 @@
       releasePost({ restoreFocus: true });
       event.preventDefault();
     });
-    window.addEventListener("resize", resizeCanvas, { passive: true });
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      syncCategoryRailAffordance();
+    }, { passive: true });
+    document.addEventListener("visibilitychange", syncGalaxyActivity);
     window.addEventListener("popstate", () => {
       const next = readUrlState();
       state.category = next.category;
       state.query = next.query;
+      state.savedOnly = next.savedOnly;
       state.selected = next.selected;
       elements.search.value = state.query;
       render();
     });
-    reducedMotion.addEventListener?.("change", startGalaxy);
+    window.addEventListener("storage", (event) => {
+      if (event.key !== BOOKMARKS_KEY && !LEGACY_BOOKMARKS_KEYS.includes(event.key)) return;
+      bookmarks = loadBookmarks();
+      updateBookmarkControls();
+      render();
+    });
+    reducedMotion.addEventListener?.("change", () => {
+      if (reducedMotion.matches) completeFormation();
+      syncGalaxyActivity();
+    });
+    // Page choreography (logs-motion.js) asks for a formation replay on arrival.
+    elements.hero.addEventListener("galaxy:form", beginFormation);
   }
 
   async function loadPosts() {
@@ -1229,13 +2233,13 @@
       return;
     }
 
-    elements.list.replaceChildren();
     bookmarks = loadBookmarks();
     posts.forEach((post, index) => {
       createNode(post, index);
-      createEntry(post);
     });
+    syncEntries();
     createCategories();
+    syncCategoryRailAffordance();
 
     const years = posts.map((post) => Number(String(post.date).slice(0, 4))).filter(Number.isFinite);
     elements.total.textContent = `${posts.length} published entries`;
@@ -1247,13 +2251,18 @@
     const initial = readUrlState();
     state.category = initial.category;
     state.query = initial.query;
+    state.savedOnly = initial.savedOnly;
     state.selected = initial.selected;
     elements.search.value = state.query;
     writeUrl();
+    bindBrowseHandoff();
     bindEvents();
+    resizeCanvas();
     render();
+    observeGalaxyVisibility();
     startGalaxy();
-    requestAnimationFrame(resolveLabelCollisions);
+    requestAnimationFrame(syncCategoryRailAffordance);
+    document.fonts?.ready.then(() => scheduleLabelCollisions({ updateFocus: true }));
   }
 
   init().catch((error) => {

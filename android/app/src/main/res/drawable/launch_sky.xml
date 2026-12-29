@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/deep_space" />
+    <item android:width="184dp" android:height="184dp" android:gravity="center"
+        android:drawable="@drawable/launch_saturn" />
+</layer-list>

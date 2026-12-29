@@ -1,0 +1,100 @@
+[data-site-search-slot] {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The wordmark already returns home. Keeping Dashboard in the primary rail
+   duplicated that action and made the six-item mobile header clip its final
+   destination. Five deliberate destinations restore the original rhythm. */
+:is(#site-nav, #site-nav-mobile) > [data-route="/"] {
+  display: none !important;
+}
+
+.site-search-link {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-block: -0.5rem;
+  padding-inline: 0.35rem;
+  color: inherit;
+  font: 600 0.61rem/1 "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.site-search-link::before {
+  width: 0.34rem;
+  height: 0.34rem;
+  margin-right: 0.42rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: #1f5cba;
+  content: "";
+}
+
+/* The pulse is a ring of its own, scaled and faded on the compositor. Animating
+   the dot's box-shadow repainted on the main thread sixty times a second, on
+   every page, for as long as the page was open. Ordered first, it sits under
+   the dot it shares a box with. */
+.site-search-link::after {
+  flex: none;
+  order: -1;
+  width: calc(0.34rem + 2px);
+  height: calc(0.34rem + 2px);
+  margin-right: calc(-0.34rem - 2px);
+  border-radius: 50%;
+  background: rgba(31, 92, 186, 0.2);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  animation: site-search-signal 2.8s ease-out infinite;
+}
+
+.site-search-link:hover {
+  color: #1f5cba;
+}
+
+.site-search-link:focus-visible {
+  outline: 2px solid #1f5cba;
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  #site-nav-mobile {
+    justify-content: center !important;
+    gap: clamp(0.35rem, 2vw, 0.72rem) !important;
+    overflow-x: hidden !important;
+    padding-right: max(0.65rem, env(safe-area-inset-right)) !important;
+    padding-left: max(0.65rem, env(safe-area-inset-left)) !important;
+    scrollbar-width: none;
+  }
+
+  #site-nav-mobile > a {
+    flex: 0 0 auto;
+    font-size: clamp(0.65625rem, 2.75vw, 0.6875rem) !important;
+    letter-spacing: -0.02em !important;
+  }
+}
+
+@keyframes site-search-signal {
+  0%, 34% { opacity: 1; transform: scale(1); }
+  72%, 100% { opacity: 0; transform: scale(2.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-search-link::after { animation: none; }
+}
+
+@media (forced-colors: active) {
+  .site-search-link { color: LinkText; }
+}
+
+@media print {
+  [data-site-search-slot] { display: none !important; }
+}

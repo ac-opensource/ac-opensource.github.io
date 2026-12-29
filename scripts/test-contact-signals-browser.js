@@ -159,6 +159,36 @@ async function testDefaultBoundary(browser, origin) {
   await context.close();
 }
 
+async function testPublicInvitationPreset(browser, origin) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  installPageGuards(page, errors);
+
+  await page.goto(
+    origin + "/contact.html?publicBoundary=1&intent=public&target=portfolio",
+    { waitUntil: "domcontentloaded" }
+  );
+  assert.strictEqual(await page.locator('input[name="intent"][value="public"]').isChecked(), true);
+  assert.strictEqual(await page.locator("#contact-public-target").inputValue(), "portfolio");
+  assert.strictEqual(await page.locator("[data-public-fields]").isVisible(), true);
+  assert.strictEqual(await page.locator("#contact-name").inputValue(), "");
+  assert.strictEqual(await page.locator("#contact-email").inputValue(), "");
+  assert.strictEqual(await page.locator("#contact-message").inputValue(), "");
+  assert.strictEqual(await page.locator("#contact-public-quote").inputValue(), "");
+  assert.strictEqual(await page.locator("#contact-storage-consent").isChecked(), false);
+  assert.strictEqual(await page.locator("#contact-public-consent").isChecked(), false);
+
+  await page.goto(
+    origin + "/contact.html?publicBoundary=1&intent=public&target=not-a-public-surface",
+    { waitUntil: "domcontentloaded" }
+  );
+  assert.strictEqual(await page.locator('input[name="intent"][value="public"]').isChecked(), true);
+  assert.strictEqual(await page.locator("#contact-public-target").inputValue(), "dashboard");
+  assert.deepStrictEqual(errors, []);
+  await context.close();
+}
+
 async function testConfiguredContact(browser, origin, local) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
@@ -459,7 +489,7 @@ async function testTouchReducedAndNoJs(browser, origin) {
   assert.ok(await noJsPage.locator(".payload-bay__noscript").isVisible());
   assert.match(
     await noJsPage.locator(".payload-bay__noscript").textContent(),
-    /does not submit or open an email client/i
+    /does not submit,? open an email client/i
   );
   assert.strictEqual(await noJsPage.locator("[data-js-public-intent]").isVisible(), false);
   assert.strictEqual(await noJsPage.locator("[data-public-fields]").isVisible(), false);
@@ -499,6 +529,35 @@ async function testViewportsAndScreenshots(browser, origin) {
   await page.screenshot({ path: path.join(EVIDENCE_ROOT, "signals-local-demo-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + "/contact.html?localDemo=1&intent=public", { waitUntil: "domcontentloaded" });
+  const mobileComposition = await page.evaluate(function () {
+    const intro = document.querySelector(".payload-bay__intro").getBoundingClientRect();
+    const visual = document.querySelector("[data-payload-visual]").getBoundingClientRect();
+    const satellite = document.querySelector(".satellite").getBoundingClientRect();
+    const firstInput = document.querySelector("#contact-name").getBoundingClientRect();
+    return {
+      fairings: document.querySelectorAll(".fairing").length,
+      firstInputTop: firstInput.top,
+      introBottom: intro.bottom,
+      satelliteInsideVisual: satellite.left >= visual.left - 1 && satellite.right <= visual.right + 1
+        && satellite.top >= visual.top - 1 && satellite.bottom <= visual.bottom + 1,
+      visualBottom: visual.bottom,
+      visualHeight: visual.height,
+      visualTop: visual.top,
+      viewportHeight: innerHeight
+    };
+  });
+  assert.ok(
+    mobileComposition.firstInputTop <= mobileComposition.viewportHeight * 1.25,
+    "Contact's first real input lands too far below the mobile fold: " + JSON.stringify(mobileComposition)
+  );
+  assert.ok(
+    mobileComposition.fairings === 2
+      && mobileComposition.visualHeight >= 190
+      && mobileComposition.visualTop >= mobileComposition.introBottom
+      && mobileComposition.visualBottom < mobileComposition.firstInputTop
+      && mobileComposition.satelliteInsideVisual,
+    "Compact mobile Contact lost or overlaps its satellite stage: " + JSON.stringify(mobileComposition)
+  );
   await page.screenshot({ path: path.join(EVIDENCE_ROOT, "contact-public-mobile.png"), fullPage: true });
   await context.close();
 }
@@ -513,6 +572,7 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   try {
     await testDefaultBoundary(browser, origin);
+    await testPublicInvitationPreset(browser, origin);
     await testConfiguredContact(browser, origin, local);
     await testDesktopLaunchMotion(browser, origin);
     await testAppsScriptIframeBridge(browser, origin, local);

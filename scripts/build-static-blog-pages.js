@@ -6,14 +6,47 @@ const {
   getPostList,
   getPostWithTopics
 } = require("./lib/blog-db");
-const { resolvePublicImage } = require("./lib/public-images");
+const { resolvePublicImage, THUMBNAIL_WIDTHS } = require("./lib/public-images");
+const {
+  LOGS_SOCIAL_PREVIEW_PATH,
+  logsSocialPreviewAlt,
+  postSocialPreviewAlt,
+  postSocialPreviewPath
+} = require("./lib/social-previews");
 
 const ROOT_DIR = path.join(__dirname, "..");
 const SITE_ORIGIN = String(process.env.SITE_ORIGIN || "https://ac-opensource.github.io").replace(/\/+$/, "");
+const PERSON_ID = `${SITE_ORIGIN}/#person`;
 const FALLBACK_HERO_IMAGE = "/blog/images/new-zealand-aurora.png";
 const GENERATED_PAGE_MARKER = "<!-- generated: scripts/build-static-blog-pages.js -->";
+const BLOG_STRUCTURED_DATA_START = "<!-- generated: blog-collection-jsonld:start -->";
+const BLOG_STRUCTURED_DATA_END = "<!-- generated: blog-collection-jsonld:end -->";
+const BLOG_FEATURED_START = "<!-- generated: blog-featured:start -->";
+const BLOG_FEATURED_END = "<!-- generated: blog-featured:end -->";
+// Curated "Start here" picks for the Logs index, shown in this order.
+const FEATURED_POST_SLUGS = Object.freeze([
+  "2026-04-07-one-rust-core-across-android-and-ios",
+  "2026-04-30-agents-that-leave-receipts",
+  "2026-07-22-its-not-okay-to-stay-not-okay"
+]);
+// Logs thumbnails render at most 12rem wide on desktop and 19rem on phones.
+const ENTRY_THUMBNAIL_SIZES = "(max-width: 767px) 19rem, 12rem";
+const FEATURED_IMAGE_SIZES = "(max-width: 767px) calc(100vw - 2.2rem), 26rem";
 const GENERATED_MANIFEST_NAME = path.join(".site-build", "generated-blog-pages.json");
 const GENERATOR_ID = "ac-opensource-static-blog-v1";
+const LLMS_TEMPLATE_PATH = path.join(ROOT_DIR, "llms.txt");
+const LLMS_SECTIONS = Object.freeze([
+  Object.freeze({
+    category: "work",
+    start: "<!-- BEGIN GENERATED: published-work -->",
+    end: "<!-- END GENERATED: published-work -->"
+  }),
+  Object.freeze({
+    category: "technical",
+    start: "<!-- BEGIN GENERATED: published-technical -->",
+    end: "<!-- END GENERATED: published-technical -->"
+  })
+]);
 const WORK_HERO_LAYOUT_BY_SLUG = Object.freeze({
   "case-study-ocbc-banking-experience": "gallery",
   "case-study-openpay-bnpl-experience": "cover"
@@ -270,46 +303,183 @@ function postPath(slug) {
   return `/blog/${encodeURIComponent(slug)}.html`;
 }
 
-function buildBlogIndexFallback(posts) {
-  const articles = posts
-    .map((post, index) => {
-      const title = String(post.title || "").trim() || "Untitled";
-      const summary = String(post.summary || "").trim() || stripHtml(post.body_html).slice(0, 180);
-      const publishedDate = String(post.published_date || "").trim();
-      const readingTime = String(post.reading_time || "").trim() || "n/a";
-      const heroData = resolvePublicImage(toAssetUrl(post.hero_image));
-      const heroImage = heroData.src || toAssetUrl(post.hero_image);
-      const heroAlt = String(post.hero_alt || `${title} preview`).trim() || `${title} preview`;
-      const heroResponsiveAttributes = heroData.srcset
-        ? ` srcset="${escapeHtml(heroData.srcset)}" sizes="${escapeHtml(heroData.sizes)}"`
-        : "";
-      const topics = Array.isArray(post.topics) ? post.topics : [];
-      const topicsHtml = topics.length
-        ? `<p class="galaxy-entry__topics" aria-label="Topics">${topics
-            .map((topic) => `<span>${escapeHtml(topic)}</span>`)
-            .join("")}</p>`
-        : "";
-      const heroHtml = heroImage
-        ? `<a class="galaxy-entry__media" href="${escapeHtml(postPath(post.slug))}" aria-label="Read ${escapeHtml(title)}"><img src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} alt="${escapeHtml(heroAlt)}" loading="${index === 0 ? "eager" : "lazy"}" decoding="async"/></a>`
-        : "";
+function buildBlogIndexEntry(post) {
+  const title = String(post.title || "").trim() || "Untitled";
+  const summary = String(post.summary || "").trim() || stripHtml(post.body_html).slice(0, 180);
+  const publishedDate = String(post.published_date || "").trim();
+  const readingTime = String(post.reading_time || "").trim() || "n/a";
+  let heroData = resolvePublicImage(toAssetUrl(post.hero_image), {
+    widths: THUMBNAIL_WIDTHS,
+    sizes: ENTRY_THUMBNAIL_SIZES
+  });
+  // Older images have article-sized variants but no dedicated thumbnails.
+  // Keep their responsive candidates so small cards can use the smaller file.
+  if (!heroData.hasReplacement) {
+    heroData = resolvePublicImage(toAssetUrl(post.hero_image), { sizes: ENTRY_THUMBNAIL_SIZES });
+  }
+  const heroImage = heroData.src || toAssetUrl(post.hero_image);
+  const heroAlt = String(post.hero_alt || `${title} preview`).trim() || `${title} preview`;
+  const heroResponsiveAttributes = heroData.srcset
+    ? ` srcset="${escapeHtml(heroData.srcset)}" sizes="${escapeHtml(heroData.sizes)}"`
+    : "";
+  const topics = Array.isArray(post.topics) ? post.topics : [];
+  const topicsHtml = topics.length
+    ? `<ul class="galaxy-entry__topics" aria-label="Topics">${topics
+        .map((topic) => `<li>${escapeHtml(topic)}</li>`)
+        .join("")}</ul>`
+    : "";
+  const heroHtml = heroImage
+    ? `<a class="galaxy-entry__media" href="${escapeHtml(postPath(post.slug))}" aria-label="Read ${escapeHtml(title)}"><img src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} alt="${escapeHtml(heroAlt)}" loading="lazy" decoding="async"/></a>`
+    : "";
 
-      return `<article class="galaxy-entry${heroHtml ? " has-media" : ""}" data-slug="${escapeHtml(post.slug)}" data-blog-slug="${escapeHtml(post.slug)}" data-blog-selected="false" data-has-media="${Boolean(heroHtml)}">
+  return `<article class="galaxy-entry${heroHtml ? " has-media" : ""}" data-slug="${escapeHtml(post.slug)}" data-blog-slug="${escapeHtml(post.slug)}" data-blog-selected="false" data-has-media="${Boolean(heroHtml)}">
   <p class="galaxy-entry__meta">${escapeHtml(visibleCategory(post.category))}<time datetime="${escapeHtml(publishedDate)}">${escapeHtml(publishedDate)}</time><span>${escapeHtml(readingTime)}</span></p>
   <div class="galaxy-entry__body">
-    <h3><a href="${escapeHtml(postPath(post.slug))}">${escapeHtml(title)}</a></h3>
+    <h4><a href="${escapeHtml(postPath(post.slug))}">${escapeHtml(title)}</a></h4>
     <p class="galaxy-entry__summary">${escapeHtml(summary)}</p>
     ${topicsHtml}
   </div>
   ${heroHtml}
 </article>`;
-    })
-    .join("\n");
+}
 
-  return `<section id="blog-feed" aria-label="Published writing">
-<div id="galaxy-list" class="galaxy-list" aria-live="polite">
-${articles}
+function buildBlogIndexGroup({ group, title, listId, posts, note = "", compact = false }) {
+  const headingId = `galaxy-group-${group}`;
+  return `<div class="galaxy-group${compact ? " galaxy-group--compact" : ""}" data-galaxy-group="${group}">
+<div class="galaxy-group__header">
+<h3 id="${headingId}" class="galaxy-group__title">${escapeHtml(title)} <span class="galaxy-group__count" data-galaxy-group-count>${posts.length}</span></h3>
+${note ? `<p class="galaxy-group__note">${note}</p>\n` : ""}</div>
+<div id="${listId}" class="galaxy-list${compact ? " galaxy-list--compact" : ""}" aria-labelledby="${headingId}" aria-live="polite">
+${posts.map(buildBlogIndexEntry).join("\n")}
 </div>
+</div>`;
+}
+
+function buildBlogIndexFallback(posts) {
+  const writing = posts.filter((post) => !isWorkPost(post));
+  const caseStudies = posts.filter(isWorkPost);
+  const groups = [
+    buildBlogIndexGroup({ group: "writing", title: "Writing", listId: "galaxy-list", posts: writing })
+  ];
+  if (caseStudies.length) {
+    groups.push(buildBlogIndexGroup({
+      group: "case-studies",
+      title: "Case studies",
+      listId: "galaxy-case-studies",
+      posts: caseStudies,
+      note: 'Short delivery records from client and product work. The same projects, with screenshots, are in the <a href="/work.html">portfolio</a>.',
+      compact: true
+    }));
+  }
+
+  return `<section id="blog-feed" aria-label="Published writing" tabindex="-1">
+${groups.join("\n")}
 </section>`;
+}
+
+function buildBlogFeaturedBand(posts) {
+  const bySlug = new Map(posts.map((post) => [post.slug, post]));
+  const featured = FEATURED_POST_SLUGS.map((slug) => bySlug.get(slug)).filter(Boolean);
+  if (!featured.length) return "";
+
+  const cards = featured.map((post) => {
+    const title = String(post.title || "").trim() || "Untitled";
+    const summary = String(post.summary || "").trim() || stripHtml(post.body_html).slice(0, 180);
+    const readingTime = String(post.reading_time || "").trim();
+    const heroData = resolvePublicImage(toAssetUrl(post.hero_image), {
+      widths: THUMBNAIL_WIDTHS,
+      sizes: FEATURED_IMAGE_SIZES
+    });
+    const heroImage = heroData.src || toAssetUrl(post.hero_image);
+    const heroResponsiveAttributes = heroData.srcset
+      ? ` srcset="${escapeHtml(heroData.srcset)}" sizes="${escapeHtml(heroData.sizes)}"`
+      : "";
+    const meta = [visibleCategory(post.category), readingTime].filter(Boolean)
+      .map((value) => `<span>${escapeHtml(value)}</span>`)
+      .join("");
+    return `<li class="galaxy-feature" data-slug="${escapeHtml(post.slug)}">
+  <div class="galaxy-feature__media"><img src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} alt="" loading="lazy" decoding="async"/></div>
+  <p class="galaxy-feature__meta">${meta}</p>
+  <h4 class="galaxy-feature__title"><a href="${escapeHtml(postPath(post.slug))}">${escapeHtml(title)}</a></h4>
+  <p class="galaxy-feature__summary">${escapeHtml(summary)}</p>
+</li>`;
+  }).join("\n");
+
+  return `<section id="galaxy-featured" class="galaxy-featured" aria-labelledby="galaxy-featured-title">
+<div class="galaxy-group__header">
+<h3 id="galaxy-featured-title" class="galaxy-group__title">Start here</h3>
+<p class="galaxy-group__note">Three pieces that show the range: mobile architecture, working with agents, and life away from the editor.</p>
+</div>
+<ol class="galaxy-featured__list">
+${cards}
+</ol>
+</section>`;
+}
+
+function replaceBlogFeaturedBand(html, posts, indexPath) {
+  const startIndex = html.indexOf(BLOG_FEATURED_START);
+  const endIndex = html.indexOf(BLOG_FEATURED_END);
+  if (startIndex < 0 && endIndex < 0) return html;
+  if (
+    startIndex < 0 ||
+    endIndex < startIndex ||
+    html.lastIndexOf(BLOG_FEATURED_START) !== startIndex ||
+    html.lastIndexOf(BLOG_FEATURED_END) !== endIndex
+  ) {
+    throw new Error(`Cannot update the featured Logs band in ${indexPath}.`);
+  }
+  const band = buildBlogFeaturedBand(posts);
+  const replacement = `${BLOG_FEATURED_START}\n${band ? `${band}\n` : ""}${BLOG_FEATURED_END}`;
+  return `${html.slice(0, startIndex)}${replacement}${html.slice(endIndex + BLOG_FEATURED_END.length)}`;
+}
+
+function buildBlogIndexStructuredData(posts) {
+  const listId = `${SITE_ORIGIN}/blog/#published-entries`;
+  return JSON.stringify(
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": ["CollectionPage", "Blog"],
+          "@id": `${SITE_ORIGIN}/blog/#collection`,
+          url: `${SITE_ORIGIN}/blog/`,
+          name: "Logs | Andrew Concepcion",
+          description: "Production engineering notes, delivery records, essays, photography, and field observations by Andrew Concepcion.",
+          author: { "@id": PERSON_ID },
+          mainEntity: { "@id": listId }
+        },
+        {
+          "@type": "ItemList",
+          "@id": listId,
+          itemListOrder: "https://schema.org/ItemListOrderDescending",
+          numberOfItems: posts.length,
+          itemListElement: posts.map((post, index) => ({
+            "@type": "ListItem",
+            position: index + 1,
+            url: `${SITE_ORIGIN}${postPath(post.slug)}`,
+            name: String(post.title || "").trim() || "Untitled"
+          }))
+        }
+      ]
+    },
+    null,
+    2
+  ).replace(/</g, "\\u003c");
+}
+
+function replaceBlogStructuredData(html, posts, indexPath) {
+  const startIndex = html.indexOf(BLOG_STRUCTURED_DATA_START);
+  const endIndex = html.indexOf(BLOG_STRUCTURED_DATA_END);
+  if (
+    startIndex < 0 ||
+    endIndex < startIndex ||
+    html.lastIndexOf(BLOG_STRUCTURED_DATA_START) !== startIndex ||
+    html.lastIndexOf(BLOG_STRUCTURED_DATA_END) !== endIndex
+  ) {
+    throw new Error(`Cannot update blog structured data in ${indexPath}.`);
+  }
+  const replacement = `${BLOG_STRUCTURED_DATA_START}\n<script type="application/ld+json">${buildBlogIndexStructuredData(posts)}</script>\n${BLOG_STRUCTURED_DATA_END}`;
+  return `${html.slice(0, startIndex)}${replacement}${html.slice(endIndex + BLOG_STRUCTURED_DATA_END.length)}`;
 }
 
 function writeBlogIndexFallback(posts, outputBlogDir) {
@@ -330,11 +500,17 @@ function writeBlogIndexFallback(posts, outputBlogDir) {
     ? "date range unavailable"
     : years[0] === years.at(-1) ? years[0] : `${years[0]} → ${years.at(-1)}`;
   const publishedCount = `${posts.length} published ${posts.length === 1 ? "entry" : "entries"}`;
-  const updatedIndexHtml = indexHtml
+  const socialImageUrl = `${SITE_ORIGIN}${LOGS_SOCIAL_PREVIEW_PATH}`;
+  const socialImageAlt = escapeHtml(logsSocialPreviewAlt(posts));
+  const updatedIndexHtml = replaceBlogFeaturedBand(replaceBlogStructuredData(indexHtml, posts, indexPath), posts, indexPath)
     .replace(feedPattern, buildBlogIndexFallback(posts))
     .replace(/(<span id="(?:archive-total-count|galaxy-total)">)[^<]*(<\/span>)/, `$1${publishedCount}$2`)
     .replace(/(<span id="(?:archive-date-range|galaxy-range)">)[^<]*(<\/span>)/, `$1${yearRange}$2`)
-    .replace(/(<span id="infinite-status">)[^<]*(<\/span>)/, `$1[${posts.length} published entries · engineering, systems, and life]$2`);
+    .replace(/(<span id="infinite-status">)[^<]*(<\/span>)/, `$1[${posts.length} published entries · engineering, systems, and life]$2`)
+    .replace(/(<meta property="og:image" content=")[^"]*("\s*\/?>)/, `$1${socialImageUrl}$2`)
+    .replace(/(<meta name="twitter:image" content=")[^"]*("\s*\/?>)/, `$1${socialImageUrl}$2`)
+    .replace(/(<meta property="og:image:alt" content=")[^"]*("\s*\/?>)/, `$1${socialImageAlt}$2`)
+    .replace(/(<meta name="twitter:image:alt" content=")[^"]*("\s*\/?>)/, `$1${socialImageAlt}$2`);
 
   fs.writeFileSync(
     indexPath,
@@ -391,7 +567,7 @@ function buildWorkHeroPanel({ post, heroImage, heroResponsiveAttributes, heroAlt
     const galleryImages = WORK_HERO_GALLERY_BY_SLUG[String(post?.slug || "")] || [];
     const galleryHtml = galleryImages.map((image, index) => `
   <span class="work-post-hero__screen">
-    <img${index === 0 ? ' id="post-hero-image"' : ""} src="${escapeHtml(image.src)}" alt="${escapeHtml(image.alt)}" loading="${index === 0 ? "eager" : "lazy"}" decoding="async"/>
+    <img${index === 0 ? ' id="post-hero-image"' : ""} src="${escapeHtml(image.src)}" width="608" height="1080" alt="${escapeHtml(image.alt)}" loading="${index === 0 ? "eager" : "lazy"}" decoding="async"/>
   </span>`).join("");
 
     return `
@@ -405,7 +581,7 @@ ${galleryHtml}
   if (layout === "cover") {
     return `
 <figure class="work-post-hero work-post-hero--cover lg:col-span-5" data-work-hero-layout="cover">
-  <img id="post-hero-image" src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} alt="${escapeHtml(heroAlt)}" loading="eager" decoding="async"/>
+  <img id="post-hero-image" src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} width="1600" height="1200" alt="${escapeHtml(heroAlt)}" loading="eager" decoding="async"/>
   <figcaption class="sr-only">${escapeHtml(caption)}</figcaption>
 </figure>
 `;
@@ -413,7 +589,7 @@ ${galleryHtml}
 
   return `
 <figure class="work-post-hero work-post-hero--contain lg:col-span-5" data-work-hero-layout="contain">
-  <img id="post-hero-image" src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} alt="${escapeHtml(heroAlt)}" loading="eager" decoding="async"/>
+  <img id="post-hero-image" src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} width="1600" height="1200" alt="${escapeHtml(heroAlt)}" loading="eager" decoding="async"/>
   <figcaption class="sr-only">${escapeHtml(caption)}</figcaption>
 </figure>
 `;
@@ -451,6 +627,9 @@ function buildStaticPostHtml({ post, previous, next }) {
   const heroCaption = String(post.hero_caption || "").trim();
   const canonicalPath = postPath(post.slug);
   const canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
+  const socialImagePath = postSocialPreviewPath(post);
+  const socialImageAbs = `${SITE_ORIGIN}${socialImagePath}`;
+  const socialImageAlt = postSocialPreviewAlt(post);
   const bodyWithImageDefaults =
     addImageDefaults(String(post.body_html || "").trim()) || `<p>${escapeHtml(summary)}</p>`;
   const debrief = decorateArticleBody(bodyWithImageDefaults, post);
@@ -509,16 +688,18 @@ function buildStaticPostHtml({ post, previous, next }) {
       description: summary,
       author: {
         "@type": "Person",
+        "@id": PERSON_ID,
         name: author
       },
       publisher: {
         "@type": "Person",
+        "@id": PERSON_ID,
         name: "Andrew Concepcion",
         url: SITE_ORIGIN
       },
       datePublished: publishedDate,
       dateModified: dateForStructuredData(post.updated_at, publishedDate),
-      image: heroImageAbs,
+      image: socialImageAbs,
       mainEntityOfPage: canonicalUrl
     },
     null,
@@ -527,7 +708,7 @@ function buildStaticPostHtml({ post, previous, next }) {
 
   return `${GENERATED_PAGE_MARKER}
 <!DOCTYPE html>
-<html class="light" lang="en"><head>
+<html data-logs-theme="dark" class="light" lang="en"><head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg"/>
@@ -541,24 +722,33 @@ function buildStaticPostHtml({ post, previous, next }) {
 <meta property="og:url" content="${escapeHtml(canonicalUrl)}"/>
 <meta property="og:title" content="${escapeHtml(title)} | Andrew Concepcion"/>
 <meta property="og:description" content="${escapeHtml(summary)}"/>
-<meta property="og:image" content="${escapeHtml(heroImageAbs)}"/>
-<meta property="og:image:alt" content="${escapeHtml(heroAlt)}"/>
+<meta property="og:image" content="${escapeHtml(socialImageAbs)}"/>
+<meta property="og:image:type" content="image/png"/>
+<meta property="og:image:width" content="1200"/>
+<meta property="og:image:height" content="630"/>
+<meta property="og:image:alt" content="${escapeHtml(socialImageAlt)}"/>
 <meta property="article:published_time" content="${escapeHtml(publishedDate)}"/>
 <meta property="article:author" content="${escapeHtml(author)}"/>
 ${articleTagsMeta}
 <meta name="twitter:card" content="summary_large_image"/>
 <meta name="twitter:title" content="${escapeHtml(title)} | Andrew Concepcion"/>
 <meta name="twitter:description" content="${escapeHtml(summary)}"/>
-<meta name="twitter:image" content="${escapeHtml(heroImageAbs)}"/>
-<meta name="twitter:image:alt" content="${escapeHtml(heroAlt)}"/>
+<meta name="twitter:image" content="${escapeHtml(socialImageAbs)}"/>
+<meta name="twitter:image:alt" content="${escapeHtml(socialImageAlt)}"/>
 <link rel="alternate" type="application/rss+xml" title="Andrew Concepcion Blog RSS" href="/blog/rss.xml"/>
+<script>document.documentElement.classList.add("article-js");</script>
 <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Manrope:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
-<link href="/assets/css/article-debrief.css?v=20260807-regions2" rel="stylesheet"/>
-<link href="/assets/css/universe-field-map.css?v=20260809-guide9" rel="stylesheet"/>
-<link href="/assets/css/universe-perspective-navigation.css?v=20260809-guide14" rel="stylesheet" data-universe-perspective-styles/>
-<script src="/assets/js/universe-theme-transition.js?v=20260809-guide14"></script>
+<link rel="preload" href="/assets/fonts/manrope-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
+<link rel="preload" href="/assets/fonts/space-grotesk-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
+<link href="/assets/css/site-fonts.css?v=20260819-local1" rel="stylesheet"/>
+<link href="/assets/css/article-debrief.css?v=20261005-design1" rel="stylesheet"/>
+<link href="/assets/css/article-aurora.css?v=20261005-design1" rel="stylesheet"/>
+<link href="/assets/css/universe-field-map.css?v=20261005-design1" rel="stylesheet"/>
+<link href="/assets/css/universe-perspective-navigation.css?v=20261110-fade-through1" rel="stylesheet" data-universe-perspective-styles/>
+<link href="/assets/css/logs-theme.css?v=20260908-toggle1" rel="stylesheet"/>
+<link href="/assets/css/logs-surface.css?v=20261005-design1" rel="stylesheet"/>
+<script src="/assets/js/logs-theme.js?v=20261004-header1"></script>
+<script src="/assets/js/universe-theme-transition.js?v=20261110-fade-through1"></script>
 <script id="tailwind-config">
   tailwind.config = {
     darkMode: "class",
@@ -591,9 +781,6 @@ ${articleTagsMeta}
 <style>
   body {
     background-color: #faf9f4;
-  }
-  .material-symbols-outlined {
-    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
   }
   .code-block {
     background: #1A1C1E;
@@ -672,28 +859,31 @@ ${articleTagsMeta}
 </style>
 <script type="application/ld+json">${structuredData}</script>
 </head>
-<body class="article-debrief-page bg-background text-on-surface font-body antialiased" data-universe-region="article" data-article-mode="${escapeHtml(debrief.mode)}">
+<body class="article-aurora-page article-debrief-page bg-background text-on-surface font-body antialiased" data-universe-region="article" data-article-mode="${escapeHtml(debrief.mode)}">
 <a href="#main-content" class="fixed left-4 top-4 z-[100] -translate-y-24 bg-surface-container-lowest border border-outline px-4 py-3 font-label text-xs uppercase tracking-widest text-on-surface focus:translate-y-0 focus:outline-none focus:ring-2 focus:ring-tertiary">Skip to content</a>
 <header id="site-topbar" class="fixed top-0 left-0 w-full z-50 bg-[#FAF9F4]/85 backdrop-blur-xl border-b border-stone-200/40">
   <div class="max-w-7xl mx-auto px-6 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-4">
     <a href="/" class="justify-self-start font-['Space_Grotesk'] font-bold text-lg tracking-tighter text-[#2F342D] uppercase">Andrew Concepcion</a>
-    <nav id="site-nav" class="hidden md:flex items-center gap-6 justify-self-center font-['Space_Grotesk'] font-medium tracking-tight uppercase text-xs">
+    <nav id="site-nav" class="hidden md:flex items-center gap-6 justify-self-center font-['Space_Grotesk'] font-medium tracking-tight uppercase text-xs" aria-label="Primary navigation">
       <a data-route="/" href="/" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[dashboard]</a>
       <a data-route="/work.html" href="/work.html"${sourceCurrent} class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[portfolio]</a>
       <a data-route="/blog/" href="/blog/"${blogCurrent} class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[logs]</a>
       <a data-route="/about.html" href="/about.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[about]</a>
+      <a data-route="/resume.html" href="/resume.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[résumé]</a>
       <a data-route="/contact.html" href="/contact.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[contact]</a>
     </nav>
-    <div class="justify-self-end font-['Space_Grotesk'] text-[10px] tracking-widest uppercase text-[#5A5F65]">[status: online]</div>
+    <div class="justify-self-end font-['Space_Grotesk'] text-[10px] tracking-widest uppercase text-[#5A5F65]" data-site-search-slot><a class="site-search-link" href="/search.html" data-site-search-link aria-label="Search published evidence" aria-keyshortcuts="/ Control+K Meta+K" data-shared-site-search>[search /]</a></div>
   </div>
-  <nav id="site-nav-mobile" class="md:hidden px-6 py-2 border-t border-stone-200/40 flex items-center gap-4 overflow-x-auto whitespace-nowrap font-['Space_Grotesk'] font-medium tracking-tight uppercase text-[10px]">
+  <nav id="site-nav-mobile" class="md:hidden px-6 py-2 border-t border-stone-200/40 flex items-center gap-4 overflow-x-auto whitespace-nowrap font-['Space_Grotesk'] font-medium tracking-tight uppercase text-[10px]" aria-label="Mobile navigation">
     <a data-route="/" href="/" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[dashboard]</a>
     <a data-route="/work.html" href="/work.html"${sourceCurrent} class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[portfolio]</a>
     <a data-route="/blog/" href="/blog/"${blogCurrent} class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[logs]</a>
     <a data-route="/about.html" href="/about.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[about]</a>
+    <a data-route="/resume.html" href="/resume.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[résumé]</a>
     <a data-route="/contact.html" href="/contact.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[contact]</a>
   </nav>
 </header>
+<canvas class="article-aurora" aria-hidden="true"></canvas><script src="/assets/js/article-aurora.js?v=20261110-travel1" defer></script>
 <main id="main-content" class="article-region-main">
 <article class="article-debrief article-region" data-article-debrief data-debrief-variant="${escapeHtml(debrief.variant)}" data-article-mode="${escapeHtml(debrief.mode)}">
 <header class="article-region__header">
@@ -708,8 +898,9 @@ ${articleTagsMeta}
     <h1 id="post-title">${escapeHtml(title)}</h1>
     <p id="post-summary">${escapeHtml(summary)}</p>
     <div id="post-actions" class="article-region__actions">
-      <button id="share-post-button" type="button">Share</button>
-      <button id="bookmark-post-button" type="button">Bookmark</button>
+      <button type="button" data-aurora-pause hidden aria-pressed="false">Pause aurora</button>
+      <button id="share-post-button" type="button" hidden>Share</button>
+      <button id="bookmark-post-button" type="button" hidden>Bookmark</button>
       <a href="/blog/rss.xml">RSS</a>
       ${isWorkDeepDive ? '<a href="/work.html">Return to portfolio</a>' : ""}
     </div>
@@ -723,14 +914,14 @@ ${articleTagsMeta}
 </header>
 ${trajectoryHtml.mobile}
 <div class="article-debrief__layout article-region__reading">
-  <aside class="article-debrief__sidebar article-region__rail">
+  <div class="article-debrief__sidebar article-region__rail">
     ${trajectoryHtml.desktop}
     <p class="article-region__reading-signal">
       <span>${escapeHtml(regionLabel)}</span>
       <span>Published source</span>
       <span>${contentCount} ${contentUnit}</span>
     </p>
-  </aside>
+  </div>
   <div id="post-body" class="article-debrief__body article-region__body" data-debrief-body>${bodyHtml}</div>
 </div>
 <nav class="article-region__adjacent" aria-label="Adjacent entries">
@@ -759,7 +950,7 @@ ${trajectoryHtml.mobile}
   </div>
 </footer>
 <script src="/assets/js/article-debrief.js?v=20260807-regions1"></script>
-<script src="/assets/js/universe-field-map.js?v=20260809-guide9"></script>
+<script src="/assets/js/universe-field-map.js?v=20261004-sky1"></script>
 <script>
   (() => {
     const FORCE_ACTIVE_ROUTE = ${JSON.stringify(navForceRoute)};
@@ -782,7 +973,8 @@ ${trajectoryHtml.mobile}
       }
     });
 
-    const BOOKMARKS_KEY = "ac_blog_bookmarks_v1";
+    const BOOKMARKS_KEY = "ac.blog.bookmarks.v1";
+    const LEGACY_BOOKMARKS_KEYS = Object.freeze(["ac_blog_bookmarks_v1"]);
     const CURRENT_POST_SLUG = ${JSON.stringify(String(post.slug || ""))};
     const CURRENT_POST_TITLE = ${JSON.stringify(title)};
     const CURRENT_POST_URL = ${JSON.stringify(canonicalPath)};
@@ -790,19 +982,36 @@ ${trajectoryHtml.mobile}
     const bookmarkPostButton = document.getElementById("bookmark-post-button");
 
     function loadBookmarks() {
+      const merged = new Set();
+      let shouldMigrate = false;
       try {
-        const raw = localStorage.getItem(BOOKMARKS_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(parsed)) return new Set();
-        return new Set(parsed.map((value) => String(value || "").trim()).filter(Boolean));
+        [BOOKMARKS_KEY, ...LEGACY_BOOKMARKS_KEYS].forEach((key) => {
+          const raw = localStorage.getItem(key);
+          if (!raw) return;
+          if (key !== BOOKMARKS_KEY) shouldMigrate = true;
+          let parsed;
+          try {
+            parsed = JSON.parse(raw);
+          } catch (_error) {
+            return;
+          }
+          if (!Array.isArray(parsed)) return;
+          parsed
+            .map((value) => String(value || "").trim())
+            .filter(Boolean)
+            .forEach((value) => merged.add(value));
+        });
+        if (shouldMigrate) saveBookmarks(merged);
       } catch (_error) {
-        return new Set();
+        // Valid bookmark values collected before storage became unavailable remain usable.
       }
+      return merged;
     }
 
     function saveBookmarks(set) {
       try {
-        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(Array.from(set)));
+        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(Array.from(set).sort()));
+        LEGACY_BOOKMARKS_KEYS.forEach((key) => localStorage.removeItem(key));
       } catch (_error) {
         // Ignore write failures.
       }
@@ -816,6 +1025,11 @@ ${trajectoryHtml.mobile}
       bookmarkPostButton.classList.toggle("bg-surface-container-highest", active);
       bookmarkPostButton.classList.toggle("border-outline-variant/20", !active);
       bookmarkPostButton.classList.toggle("text-secondary", !active);
+      bookmarkPostButton.setAttribute("aria-pressed", String(active));
+      bookmarkPostButton.setAttribute(
+        "aria-label",
+        active ? "Bookmarked — remove from saved reading" : "Bookmark — save for later reading"
+      );
     }
 
     async function shareCurrentPost() {
@@ -843,13 +1057,15 @@ ${trajectoryHtml.mobile}
     }
 
     if (sharePostButton) {
+      sharePostButton.hidden = false;
       sharePostButton.addEventListener("click", () => {
         shareCurrentPost();
       });
     }
 
     if (bookmarkPostButton && CURRENT_POST_SLUG) {
-      const bookmarks = loadBookmarks();
+      bookmarkPostButton.hidden = false;
+      let bookmarks = loadBookmarks();
       setBookmarkButtonState(bookmarks.has(CURRENT_POST_SLUG));
       bookmarkPostButton.addEventListener("click", () => {
         if (bookmarks.has(CURRENT_POST_SLUG)) {
@@ -858,6 +1074,11 @@ ${trajectoryHtml.mobile}
           bookmarks.add(CURRENT_POST_SLUG);
         }
         saveBookmarks(bookmarks);
+        setBookmarkButtonState(bookmarks.has(CURRENT_POST_SLUG));
+      });
+      window.addEventListener("storage", (event) => {
+        if (event.key !== BOOKMARKS_KEY && !LEGACY_BOOKMARKS_KEYS.includes(event.key)) return;
+        bookmarks = loadBookmarks();
         setBookmarkButtonState(bookmarks.has(CURRENT_POST_SLUG));
       });
     }
@@ -887,6 +1108,7 @@ function writeSitemap(posts, outputRoot) {
     { path: "/about.html" },
     { path: "/contact.html" },
     { path: "/resume.html" },
+    { path: "/search.html" },
     { path: "/blog/", lastmod: latestPostDate },
     ...posts.map((post) => ({
       path: postPath(post.slug),
@@ -921,6 +1143,58 @@ Allow: /
 Sitemap: ${SITE_ORIGIN}/sitemap.xml
 `;
   fs.writeFileSync(path.join(outputRoot, "robots.txt"), robots, "utf8");
+}
+
+function escapeMarkdownLabel(value) {
+  return String(value || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/([\[\]])/g, "\\$1");
+}
+
+function replaceMarkedSection(template, section, contents) {
+  const startIndex = template.indexOf(section.start);
+  const endIndex = template.indexOf(section.end);
+  if (
+    startIndex < 0 ||
+    endIndex < startIndex ||
+    template.lastIndexOf(section.start) !== startIndex ||
+    template.lastIndexOf(section.end) !== endIndex
+  ) {
+    throw new Error(`llms.txt must contain exactly one ordered ${section.category} generated section.`);
+  }
+
+  const contentStart = startIndex + section.start.length;
+  return `${template.slice(0, contentStart)}\n${contents}\n${template.slice(endIndex)}`;
+}
+
+function renderLlmsPost(post) {
+  const title = escapeMarkdownLabel(String(post.title || "").trim() || "Untitled");
+  const summary = String(post.summary || "").replace(/\s+/g, " ").trim();
+  const url = `${SITE_ORIGIN}${postPath(post.slug)}`;
+  return `- [${title}](${url})${summary ? `: ${summary}` : ""}`;
+}
+
+function renderLlmsTxt(template, posts) {
+  let rendered = String(template || "");
+  for (const section of LLMS_SECTIONS) {
+    const entries = posts
+      .filter(
+        (post) =>
+          post.status === "published" &&
+          String(post.category || "").trim().toLowerCase() === section.category
+      )
+      .map(renderLlmsPost)
+      .join("\n");
+    rendered = replaceMarkedSection(rendered, section, entries);
+  }
+  return `${rendered.trimEnd()}\n`;
+}
+
+function writeLlmsTxt(posts, outputRoot) {
+  const template = fs.readFileSync(LLMS_TEMPLATE_PATH, "utf8");
+  const outputPath = path.join(outputRoot, "llms.txt");
+  fs.writeFileSync(outputPath, renderLlmsTxt(template, posts), "utf8");
+  return outputPath;
 }
 
 function deterministicFeedDate(posts) {
@@ -1073,6 +1347,7 @@ function buildStaticBlog({ dbPath, outputRoot = ROOT_DIR, manifestPath } = {}) {
     writeSitemap(fullPosts, resolvedOutputRoot);
     writeRobots(resolvedOutputRoot);
     writeRssFeed(fullPosts, outputBlogDir);
+    writeLlmsTxt(fullPosts, resolvedOutputRoot);
 
     return {
       posts: fullPosts,
@@ -1108,16 +1383,23 @@ if (require.main === module) {
 }
 
 module.exports = {
+  BLOG_STRUCTURED_DATA_END,
+  BLOG_STRUCTURED_DATA_START,
   GENERATED_PAGE_MARKER,
   GENERATOR_ID,
+  LLMS_SECTIONS,
+  PERSON_ID,
   articleMode,
   buildBlogIndexFallback,
+  buildBlogIndexStructuredData,
   buildTrajectoryHtml,
   buildStaticBlog,
   buildStaticPostHtml,
   decorateArticleBody,
   pruneStaleGeneratedPages,
+  renderLlmsTxt,
   trajectoryPhase,
   trajectoryVariant,
-  writeBlogIndexFallback
+  writeBlogIndexFallback,
+  writeLlmsTxt
 };

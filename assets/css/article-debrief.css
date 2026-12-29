@@ -115,7 +115,11 @@ body[data-universe-region="article"] #site-topbar {
 
 .article-region__actions button,
 .article-region__actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 2.75rem;
+  min-width: 2.75rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -126,6 +130,23 @@ body[data-universe-region="article"] #site-topbar {
   text-transform: uppercase;
   box-shadow: inset 0 -1px 0 var(--article-line);
   cursor: pointer;
+}
+
+.article-region__actions [hidden] {
+  display: none;
+}
+
+/* Keep the action row stable while its buttons hydrate. */
+html.article-js .article-region[data-article-mode="case-study"] .article-region__actions button[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (min-width: 481px) and (max-width: 760px) {
+  html.article-js body[data-universe-region="article"] .article-region[data-article-mode="case-study"] .article-region__actions {
+    padding-left: 3rem !important;
+  }
 }
 
 .article-region__actions button:hover,
@@ -362,6 +383,30 @@ body[data-universe-region="article"] #site-topbar {
   margin-top: 0 !important;
 }
 
+/* Older published bodies carry utility colors. Keep those semantic text roles
+   on the article palette so they remain readable in either screen theme. */
+.article-region__body :is(.text-slate-700, .text-slate-800, .text-slate-900) {
+  color: var(--article-ink);
+}
+
+.article-region__body :is(.text-slate-500, .text-slate-600) {
+  color: var(--article-muted);
+}
+
+.article-region__body :is(.callout, .card) {
+  margin-block: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 0;
+  border-inline-start: 2px solid var(--article-blue);
+  border-radius: 0;
+  background: var(--article-blue-soft);
+  color: var(--article-ink);
+  box-shadow: none;
+}
+
+.article-region__body :is(.callout, .card) > :first-child { margin-top: 0; }
+.article-region__body :is(.callout, .card) > :last-child { margin-bottom: 0; }
+
 .article-region__body h2,
 .article-region__body h3 {
   max-width: 19ch;
@@ -404,6 +449,18 @@ body[data-universe-region="article"] #site-topbar {
   text-underline-offset: 0.2em;
 }
 
+.article-region__body a.bg-primary {
+  background: var(--article-ink);
+  color: #f4f8ff;
+  text-decoration: none;
+}
+
+.article-region__body a.bg-primary:hover,
+.article-region__body a.bg-primary:focus-visible {
+  background: var(--article-blue);
+  color: #fff;
+}
+
 .article-region__body blockquote {
   max-width: 46rem;
   padding: 1.4rem 0 1.4rem 2rem;
@@ -436,11 +493,15 @@ body[data-universe-region="article"] #site-topbar {
 .article-region__body .code-block {
   overflow-x: auto;
   padding: 1.4rem;
-  background: #1a1c1e;
-  color: #dee3e9;
+  background: #f0f2ed;
+  color: var(--article-ink);
   font: 400 0.88rem/1.65 "Space Grotesk", monospace;
   box-shadow: inset 3px 0 0 var(--article-blue);
 }
+
+.article-region__body .code-keyword { color: #245ba5; }
+.article-region__body .code-type { color: #a33d39; }
+.article-region__body .code-func { color: #385d4c; }
 
 .article-region__adjacent {
   display: grid;
@@ -689,11 +750,15 @@ body[data-universe-region="article"] #site-topbar {
 }
 
 .article-region[data-article-mode="case-study"] .article-region__title h1 {
-  max-width: 10ch;
-  font-size: clamp(3.6rem, 7vw, 7.4rem);
+  max-width: 13ch;
+  font-size: clamp(3.5rem, 6.25vw, 6.7rem);
+  line-height: 0.88;
 }
 
 .article-region[data-article-mode="case-study"] .work-post-hero {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   aspect-ratio: 4 / 3;
   padding: 0;
   background: transparent;
@@ -710,10 +775,9 @@ body[data-universe-region="article"] #site-topbar {
 
 .article-region[data-article-mode="case-study"] .work-post-hero__screen {
   display: block;
-  height: 92%;
-  aspect-ratio: 608 / 1080;
-  overflow: hidden;
-  box-shadow: 0 1.2rem 3rem rgba(44, 55, 49, 0.12);
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
 }
 
 .article-region[data-article-mode="case-study"] .work-post-hero img {
@@ -723,8 +787,7 @@ body[data-universe-region="article"] #site-topbar {
   object-fit: contain;
 }
 
-.article-region[data-article-mode="case-study"] .work-post-hero--cover img,
-.article-region[data-article-mode="case-study"] .work-post-hero__screen img {
+.article-region[data-article-mode="case-study"] .work-post-hero--cover img {
   object-fit: cover;
 }
 
@@ -753,6 +816,7 @@ body[data-universe-region="article"] #site-topbar {
   .article-region__meta,
   .article-region__title,
   .article-region__hero,
+  .article-region[data-article-mode="case-study"] .work-post-hero,
   .article-region__topic-field,
   .article-region[data-article-mode="personal"] .article-region__title,
   .article-region[data-article-mode="personal"] .article-region__hero,
@@ -849,7 +913,7 @@ body[data-universe-region="article"] #site-topbar {
   .article-region[data-article-mode="personal"],
   .article-region[data-article-mode="travel"],
   .article-region[data-article-mode="photography"] {
-    width: calc(100% - 2.1rem);
+    width: calc(100% - 2.5rem);
   }
 
   .article-region__header::before,
@@ -866,8 +930,27 @@ body[data-universe-region="article"] #site-topbar {
   .article-region[data-article-mode="travel"] .article-region__title h1,
   .article-region[data-article-mode="photography"] .article-region__title h1,
   .article-region[data-article-mode="case-study"] .article-region__title h1 {
-    font-size: clamp(3.1rem, 16vw, 5.5rem);
+    font-size: clamp(3rem, 14vw, 5.5rem);
     line-height: 0.9;
+    overflow-wrap: break-word;
+  }
+
+  .article-region[data-article-mode="case-study"] .article-region__title h1 {
+    max-width: none;
+    font-size: clamp(2.45rem, 10.6vw, 3.45rem);
+    line-height: 0.94;
+    letter-spacing: -0.055em;
+  }
+
+  .article-region[data-article-mode="case-study"] .article-region__title > p {
+    margin-top: 1.25rem;
+    font-size: 1rem;
+    line-height: 1.58;
+  }
+
+  .article-region[data-article-mode="case-study"] .work-post-hero {
+    margin-top: 1.4rem;
+    aspect-ratio: 16 / 10;
   }
 
   .article-region__hero,
@@ -905,7 +988,8 @@ body[data-universe-region="article"] #site-topbar {
   }
 
   .article-region__body h2 {
-    font-size: clamp(2.25rem, 12vw, 3.6rem);
+    font-size: clamp(2.1rem, 10vw, 3.6rem);
+    overflow-wrap: break-word;
   }
 
   .article-region__adjacent {
@@ -929,10 +1013,9 @@ body[data-universe-region="article"] #site-topbar {
   .article-region *,
   .article-region *::before,
   .article-region *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
+    animation: none !important;
     scroll-behavior: auto !important;
-    transition-duration: 0.001ms !important;
+    transition: none !important;
   }
 }
 
