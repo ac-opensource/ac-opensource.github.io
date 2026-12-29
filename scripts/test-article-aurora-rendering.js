@@ -78,6 +78,7 @@ function createHarness(script, { width = 1440, height = 900, reduced = false, hi
     innerHeight: height,
     document: {
       hidden,
+      documentElement: { dataset: {} },
       querySelector: (selector) => selector === ".article-aurora" ? canvas : button,
       createElement: () => curtain,
       addEventListener: (type, handler) => events.set(type, handler)
@@ -106,6 +107,10 @@ function createHarness(script, { width = 1440, height = 900, reduced = false, hi
       });
     },
     pause: () => capture(() => buttonEvents.get("click")()),
+    travel(departing) {
+      scope.document.documentElement.dataset.universeMotion = departing ? "depart" : undefined;
+      return capture(() => events.get(departing ? "universe-perspective:depart" : "universe-perspective:settled")());
+    },
     resize(nextWidth, nextHeight) {
       return capture(() => {
         scope.innerWidth = nextWidth;
@@ -178,6 +183,19 @@ function exercise(script) {
 }
 
 const captures = exercise(source);
+const travel = createHarness(source);
+travel.reduce(true);
+assert.equal(travel.button.hidden, true);
+travel.reduce(false);
+assert.equal(travel.button.hidden, false);
+assert.equal(travel.travel(true).commands, 0, "Navigation should stop the aurora without drawing over the flight");
+assert.equal(travel.pendingFrames, 0);
+travel.travel(false);
+assert.equal(travel.pendingFrames, 1);
+travel.pause();
+travel.travel(true);
+travel.travel(false);
+assert.equal(travel.pendingFrames, 0, "Returning to an article must preserve manual pause");
 assert.ok(captures.frame50.sinCalls < 105000, "A desktop frame must reuse static ray and star calculations");
 assert.equal(captures.frame50.sinCalls, captures.frame100.sinCalls);
 if (baseline) {

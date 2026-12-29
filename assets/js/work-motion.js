@@ -1,16 +1,27 @@
-(() => {
+(function mountWorkMotion() {
   "use strict";
 
   const root = document.documentElement;
   const page = document.querySelector(".work-page");
   if (!page || !("IntersectionObserver" in window)) return;
 
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const forced = matchMedia("(forced-colors: active)");
+  if (location.hash.startsWith("#project-") && document.readyState !== "complete") {
+    root.setAttribute("data-work-entry", "");
+    window.addEventListener("pageshow", () => {
+      requestAnimationFrame(() => root.removeAttribute("data-work-entry"));
+    }, { once: true });
+  }
+
+  const staticMedia = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active), print");
+  const connection = navigator.connection;
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
   const touch = matchMedia("(pointer: coarse)").matches;
-  const allowed = () => !reduced.matches && !forced.matches;
-  if (!allowed() || navigator.connection?.saveData) return;
+  const allowed = () => !staticMedia.matches && !connection?.saveData;
+  if (!allowed()) {
+    const blocker = staticMedia.matches ? staticMedia : connection;
+    blocker.addEventListener?.("change", mountWorkMotion, { once: true });
+    return;
+  }
 
   const nova = page.querySelector(".work-nova");
   const signals = page.querySelector(".work-signals");
@@ -25,6 +36,7 @@
   const active = new Map();
   const arcRadius = 462;
   const paused = () => nova.hasAttribute("data-paused");
+  const resetTilts = [];
   const clamp = (n) => Math.max(0, Math.min(1, n));
   const smooth = (n) => {
     const t = clamp(n);
@@ -82,6 +94,7 @@
   let lightY;
 
   const layoutCourse = () => {
+    if (!allowed()) return;
     const narrow = matchMedia("(max-width: 860px)").matches;
     const edge = projects.clientWidth - 10;
     arcs = scenes.map((stage, i) => {
@@ -209,6 +222,8 @@
       observer.disconnect();
       active.clear();
       depth = undefined;
+      previousTime = 0;
+      resetTilts.forEach(reset => reset());
       window.removeEventListener("scroll", scheduleFlight);
       window.removeEventListener("resize", scheduleFlight);
       window.removeEventListener("pageshow", scheduleFlight);
@@ -217,6 +232,7 @@
       return;
     }
     root.dataset.workMotion = "on";
+    layoutCourse();
     stages.forEach((stage) => observer.observe(stage));
     observer.observe(projects);
     if (!touch) {
@@ -238,11 +254,11 @@
     const layout = new ResizeObserver(layoutCourse);
     scenes.forEach(stage => layout.observe(stage.parentElement));
   } else window.addEventListener("resize", layoutCourse);
-  layoutCourse();
   sync();
   new MutationObserver(() => {
     previousTime = 0;
     if (!paused()) return scheduleFlight();
+    resetTilts.forEach(reset => reset());
     stages.forEach((stage) => {
       if (active.has(stage)) active.set(stage, undefined);
       set(stage, "--wm-fold", 0);
@@ -250,8 +266,8 @@
       set(stage, "--wm-sweep", .5);
     });
   }).observe(nova, { attributes: true, attributeFilter: ["data-paused"] });
-  reduced.addEventListener?.("change", sync);
-  forced.addEventListener?.("change", sync);
+  staticMedia.addEventListener?.("change", sync);
+  connection?.addEventListener?.("change", sync);
   document.fonts?.ready.then(scheduleFlight);
 
   // Pointer light and gallery tilt, eased toward the pointer each frame.
@@ -262,8 +278,16 @@
     glint.setAttribute("aria-hidden", "true");
     surface.append(glint);
     const state = { x: 0, y: 0, tx: 0, ty: 0, frame: 0 };
+    resetTilts.push(() => {
+      cancelAnimationFrame(state.frame);
+      state.frame = state.x = state.y = state.tx = state.ty = 0;
+      surface.classList.remove("wm-hover");
+      surface.style.removeProperty("--wm-tx");
+      surface.style.removeProperty("--wm-ty");
+    });
     const step = () => {
       state.frame = 0;
+      if (paused() || !allowed()) return;
       state.x += (state.tx - state.x) * 0.14;
       state.y += (state.ty - state.y) * 0.14;
       surface.style.setProperty("--wm-tx", state.x.toFixed(4));

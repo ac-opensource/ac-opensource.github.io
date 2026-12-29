@@ -321,7 +321,15 @@ async function verifySpiralGalaxyArchive(browser) {
 
     const firstNode = page.locator(".galaxy-node").first();
     const selectedSlug = await firstNode.getAttribute("data-slug");
-    await firstNode.click();
+    const point = await firstNode.evaluate(node => {
+      node.scrollIntoView({ block: "center", behavior: "instant" });
+      const rect = node.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return { x, y, hit: node.contains(document.elementFromPoint(x, y)) };
+    });
+    assert(point.hit, `The first orbiting star is obstructed at ${viewport.label}.`);
+    await page.mouse.click(point.x, point.y);
     await page.waitForFunction((slug) => new URL(location.href).searchParams.get("target") === slug, selectedSlug);
     const focus = await page.evaluate((slug) => {
       const popup = document.querySelector("#galaxy-focus");

@@ -12,7 +12,8 @@ function harness() {
   const frames = new Map();
   const timers = new Map();
   const scope = {
-    touch: { matches: false }, motionPaused: false, reducedMotion: { matches: false }, document: { hidden: false },
+    touch: { matches: false }, motionPaused: false, reducedMotion: { matches: false }, printMedia: { matches: false },
+    document: { hidden: false, documentElement: { dataset: {} } },
     stageIsVisible: true, state: { bandId: null, projection: "fixed" }, sourcePanelOpen: false,
     cameraPointerActive: false, cameraInteractionUntil: 0, idleRotationTimestamp: 1000,
     idleRotationFrame: 0, idleRotationTimer: 0, idleRotationStarted: true,
@@ -62,6 +63,9 @@ for (const refreshRate of [60, 120, 144]) {
     [scope, "motionPaused", true], [scope, "cameraPointerActive", true],
     [scope, "sourcePanelOpen", true], [scope, "stageIsVisible", false],
     [scope.document, "hidden", true], [scope.state, "bandId", "selected"],
+    [scope.printMedia, "matches", true],
+    [scope.document.documentElement.dataset, "universeMotion", "depart"],
+    [scope.document.documentElement.dataset, "universeMotion", "arrive"],
     [scope.reducedMotion, "matches", true]
   ]) {
     const original = object[key];

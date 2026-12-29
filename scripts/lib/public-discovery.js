@@ -65,7 +65,7 @@ function textFromHtml(html) {
 
 function attributeFromTag(tag, name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = String(tag || "").match(new RegExp(`\\b${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+  const match = String(tag || "").match(new RegExp(`(?:^|\\s)${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
   return match ? (match[1] ?? match[2] ?? "") : "";
 }
 
@@ -104,23 +104,59 @@ function stripSearchExcluded(html) {
   );
 }
 
+function portfolioReturnLinks(html) {
+  const links = new Map();
+  for (const [, attributes, body] of html.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/gi)) {
+    const id = attributeFromTag(attributes, "id");
+    const link = body.match(/<a\b[^>]*\sdata-work-deep-dive\b[^>]*>/i);
+    if (!/^project-[\w-]+$/.test(id) || !link) continue;
+    links.set(attributeFromTag(link[0], "href"), "/work.html#" + id);
+  }
+  return links;
+}
+
+function extractSearchEntries(main, entries) {
+  return main
+    .replace(/<(nav|script|style|svg|template|noscript|form|button)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/gi, (row, attributes, body) => {
+      const id = attributeFromTag(attributes, "id");
+      if (!/^profile-map-evidence-[\w-]+$/.test(id)) return row;
+      const cells = [...body.matchAll(/<t([hd])\b[^>]*>([\s\S]*?)<\/t\1>/gi)];
+      const title = textFromHtml(cells.find(cell => cell[1] === "h")?.[2]);
+      if (!title || cells.length < 2) return row;
+      entries.push({ id, title, text: [title, textFromHtml(cells.at(-1)[2])].join(" ") });
+      return " ";
+    })
+    .replace(/<article\b([^>]*)>([\s\S]*?)<\/article>/gi, (article, attributes, body) => {
+      const id = attributeFromTag(attributes, "id");
+      const heading = body.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i);
+      if (!/^[A-Za-z][\w:.-]*$/.test(id) || !heading || /<h[12]\b/i.test(body)) return article;
+      const title = textFromHtml(heading[1]);
+      const content = textFromHtml(body.slice(heading.index + heading[0].length));
+      const context = textFromHtml(body.slice(0, heading.index));
+      entries.push({ id, title, text: [title, content, context].filter(Boolean).join(" ") });
+      return " ";
+    });
+}
+
 function extractSearchDocument(html, relativePath) {
   const searchableHtml = stripSearchExcluded(html);
-  const main = mainHtml(searchableHtml);
+  const entries = [];
+  const main = extractSearchEntries(mainHtml(searchableHtml), entries);
   const headings = [...main.matchAll(/<h([1-3])\b([^>]*)>([\s\S]*?)<\/h\1>/gi)];
-  const documentTitle = textFromHtml(headings.find((match) => match[1] === "1")?.[3])
+  const headingTitle = heading => textFromHtml(heading?.[3]).replace(/\s+([,.!?])/g, "$1");
+  const documentTitle = headingTitle(headings.find((match) => match[1] === "1"))
     || textFromHtml(searchableHtml.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1])
     || routeForHtml(relativePath);
   const description = decodeHtml(
     metaContent(searchableHtml, "name", "description") || metaContent(searchableHtml, "property", "og:description")
   ).replace(/\s+/g, " ").trim();
-  const publishedDate = metaContent(searchableHtml, "property", "article:published_time")
-    || attributeFromTag(searchableHtml.match(/<time\b[^>]*\bdatetime\s*=\s*["'][^"']+["'][^>]*>/i)?.[0], "datetime");
+  const publishedDate = metaContent(searchableHtml, "property", "article:published_time");
   const sections = [];
 
   for (let index = 0; index < headings.length; index += 1) {
     const heading = headings[index];
-    const title = textFromHtml(heading[3]);
+    const title = headingTitle(heading);
     const id = attributeFromTag(heading[2], "id");
     const start = (heading.index || 0) + heading[0].length;
     const end = headings[index + 1]?.index ?? main.length;
@@ -134,6 +170,7 @@ function extractSearchDocument(html, relativePath) {
     });
   }
 
+  sections.push(...entries);
   if (!sections.length) {
     sections.push({ id: "", title: documentTitle, text: textFromHtml(main) });
   }
@@ -175,7 +212,7 @@ function buildPublishedSearchIndex({ stagingRoot, htmlFiles, outputPath } = {}) 
   });
   const payload = { version: SEARCH_INDEX_VERSION, documents };
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  fs.writeFileSync(outputPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+  fs.writeFileSync(outputPath, `${JSON.stringify(payload)}\n`, "utf8");
   return payload;
 }
 
@@ -269,6 +306,7 @@ module.exports = {
   buildPublishedSearchIndex,
   extractSearchDocument,
   injectSharedSiteTools,
+  portfolioReturnLinks,
   parseCurrentWork,
   renderCurrentWorkRadar,
   textFromHtml

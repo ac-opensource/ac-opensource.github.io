@@ -7,6 +7,7 @@ const {
   getPostWithTopics
 } = require("./lib/blog-db");
 const { resolvePublicImage, THUMBNAIL_WIDTHS } = require("./lib/public-images");
+const { portfolioReturnLinks } = require("./lib/public-discovery");
 const {
   LOGS_SOCIAL_PREVIEW_PATH,
   logsSocialPreviewAlt,
@@ -213,6 +214,11 @@ function trajectoryLinks(headings) {
     </li>`).join("");
 }
 
+function contentUnit(mode, count) {
+  const unit = mode === "photography" ? "frame" : "section";
+  return count === 1 ? unit : unit + "s";
+}
+
 function buildTrajectoryHtml(headings, mode, figures = []) {
   const items = mode === "photography" && figures.length ? figures : headings;
   if (!items.length) {
@@ -237,7 +243,7 @@ function buildTrajectoryHtml(headings, mode, figures = []) {
 <details class="article-trajectory article-trajectory--mobile" data-trajectory-details>
   <summary class="article-trajectory__summary">
     <span>${eyebrow}</span>
-    <span>${items.length} ${mode === "photography" ? (items.length === 1 ? "frame" : "frames") : (items.length === 1 ? "section" : "sections")}</span>
+    <span>${items.length} ${contentUnit(mode, items.length)}</span>
   </summary>
   <nav aria-label="${label}">
     <ol class="article-trajectory__list">${links}
@@ -332,7 +338,7 @@ function buildBlogIndexEntry(post) {
     ? `<a class="galaxy-entry__media" href="${escapeHtml(postPath(post.slug))}" aria-label="Read ${escapeHtml(title)}"><img src="${escapeHtml(heroImage)}"${heroResponsiveAttributes} alt="${escapeHtml(heroAlt)}" loading="lazy" decoding="async"/></a>`
     : "";
 
-  return `<article class="galaxy-entry${heroHtml ? " has-media" : ""}" data-slug="${escapeHtml(post.slug)}" data-blog-slug="${escapeHtml(post.slug)}" data-blog-selected="false" data-has-media="${Boolean(heroHtml)}">
+  return `<article class="galaxy-entry${heroHtml ? " has-media" : ""}" data-slug="${escapeHtml(post.slug)}" data-blog-slug="${escapeHtml(post.slug)}" data-post-category="${escapeHtml(post.category)}" data-blog-selected="false" data-has-media="${Boolean(heroHtml)}">
   <p class="galaxy-entry__meta">${escapeHtml(visibleCategory(post.category))}<time datetime="${escapeHtml(publishedDate)}">${escapeHtml(publishedDate)}</time><span>${escapeHtml(readingTime)}</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="${escapeHtml(postPath(post.slug))}">${escapeHtml(title)}</a></h4>
@@ -372,7 +378,7 @@ function buildBlogIndexFallback(posts) {
     }));
   }
 
-  return `<section id="blog-feed" aria-label="Published writing" tabindex="-1">
+  return `<section id="blog-feed" aria-label="Published writing" tabindex="-1" data-search-exclude data-archive-count="${posts.length}">
 ${groups.join("\n")}
 </section>`;
 }
@@ -405,7 +411,7 @@ function buildBlogFeaturedBand(posts) {
 </li>`;
   }).join("\n");
 
-  return `<section id="galaxy-featured" class="galaxy-featured" aria-labelledby="galaxy-featured-title">
+  return `<section id="galaxy-featured" class="galaxy-featured" aria-labelledby="galaxy-featured-title" data-search-exclude>
 <div class="galaxy-group__header">
 <h3 id="galaxy-featured-title" class="galaxy-group__title">Start here</h3>
 <p class="galaxy-group__note">Three pieces that show the range: mobile architecture, working with agents, and life away from the editor.</p>
@@ -608,7 +614,7 @@ function buildArticleHeroPanel({ mode, post, heroImage, heroResponsiveAttributes
 `;
 }
 
-function buildStaticPostHtml({ post, previous, next }) {
+function buildStaticPostHtml({ post, previous, next, projectLink = "/work.html" }) {
   const title = String(post.title || "").trim() || "Untitled";
   const author = String(post.author || "Andrew Concepcion").trim() || "Andrew Concepcion";
   const summary = String(post.summary || "").trim() || stripHtml(post.body_html).slice(0, 180);
@@ -650,11 +656,14 @@ function buildStaticPostHtml({ post, previous, next }) {
         .join("")
     : '<span class="text-[10px] font-label border border-outline-variant/30 px-2 py-1">#log</span>';
 
-  const fallbackNavPath = isWorkDeepDive ? "/work.html" : "/blog/";
+  const fallbackNavPath = isWorkDeepDive ? projectLink : "/blog/#blog-feed";
+  const fallbackTitle = isWorkDeepDive ? "Return to portfolio" : "Browse all entries";
+  const fallbackLabel = isWorkDeepDive ? "[portfolio]" : "[archive]";
+  const fallbackAction = isWorkDeepDive ? "view project" : "open Logs";
   const prevHref = previous ? postPath(previous.slug) : fallbackNavPath;
-  const prevTitle = previous ? previous.title : isWorkDeepDive ? "Return to Source" : "No previous post";
+  const prevTitle = previous ? previous.title : fallbackTitle;
   const nextHref = next ? postPath(next.slug) : fallbackNavPath;
-  const nextTitle = next ? next.title : isWorkDeepDive ? "Return to Source" : "No next post";
+  const nextTitle = next ? next.title : fallbackTitle;
   const navForceRoute = isWorkDeepDive ? "/work.html" : "/blog/";
   const sourceCurrent = isWorkDeepDive ? ' aria-current="page"' : "";
   const blogCurrent = isWorkDeepDive ? "" : ' aria-current="page"';
@@ -676,9 +685,7 @@ function buildStaticPostHtml({ post, previous, next }) {
   };
   const regionLabel = regionLabels[debrief.mode] || "READING FIELD";
   const contentCount = debrief.mode === "photography" ? debrief.figures.length : debrief.headings.length;
-  const contentUnit = debrief.mode === "photography"
-    ? (contentCount === 1 ? "real frame" : "real frames")
-    : (contentCount === 1 ? "authored section" : "authored sections");
+  const unit = contentUnit(debrief.mode, contentCount);
 
   const structuredData = JSON.stringify(
     {
@@ -741,16 +748,17 @@ ${articleTagsMeta}
 <link rel="preload" href="/assets/fonts/manrope-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
 <link rel="preload" href="/assets/fonts/space-grotesk-latin-variable.woff2" as="font" type="font/woff2" crossorigin/>
 <link href="/assets/css/site-fonts.css?v=20260819-local1" rel="stylesheet"/>
-<link href="/assets/css/article-debrief.css?v=20261219-reading1" rel="stylesheet"/>
+<link href="/assets/css/article-debrief.css?v=20261229-polish1" rel="stylesheet"/>
 <link href="/assets/css/article-aurora.css?v=20261222-orbit1" rel="stylesheet"/>
 <link href="/assets/css/universe-field-map.css?v=20261005-design1" rel="stylesheet"/>
 <link href="/assets/css/universe-perspective-navigation.css?v=20261220-touch1" rel="stylesheet" data-universe-perspective-styles/>
 <link href="/assets/css/logs-theme.css?v=20260908-toggle1" rel="stylesheet"/>
 <link href="/assets/css/logs-surface.css?v=20261005-design1" rel="stylesheet"/>
 <script src="/assets/js/logs-theme.js?v=20261004-header1"></script>
+<script src="/assets/js/reading-actions.js?v=20261229-polish1" data-article-slug="${escapeHtml(post.slug)}" defer></script>
 <script src="/assets/js/about-butterfly-field.js?v=20261212-navigation1" defer></script>
 <script src="/assets/js/universe-solid-field.js?v=20261006-identity1" defer></script>
-<script src="/assets/js/universe-theme-transition.js?v=20261222-flight1"></script>
+<script src="/assets/js/universe-theme-transition.js?v=20261229-polish1"></script>
 <script id="tailwind-config">
   tailwind.config = {
     darkMode: "class",
@@ -885,7 +893,7 @@ ${articleTagsMeta}
     <a data-route="/contact.html" href="/contact.html" class="site-nav-link text-[#5A5F65] hover:text-[#2F342D] transition-colors duration-150">[contact]</a>
   </nav>
 </header>
-<canvas class="article-aurora" aria-hidden="true"></canvas><script src="/assets/js/article-aurora.js?v=20261220-touch1" defer></script>
+<canvas class="article-aurora" aria-hidden="true"></canvas><script src="/assets/js/article-aurora.js?v=20261229-polish1" defer></script>
 <main id="main-content" class="article-region-main">
 <article class="article-debrief article-region" data-article-debrief data-debrief-variant="${escapeHtml(debrief.variant)}" data-article-mode="${escapeHtml(debrief.mode)}">
 <header class="article-region__header">
@@ -894,7 +902,7 @@ ${articleTagsMeta}
     <span id="post-category">${escapeHtml(categoryLabel)}</span>
     <time id="post-date" datetime="${escapeHtml(publishedDate)}">${escapeHtml(publishedDate)}</time>
     <span id="post-reading">${escapeHtml(readingTime)}</span>
-    <span>${contentCount} ${debrief.mode === "photography" ? "frames" : "sections"}</span>
+    <span>${contentCount} ${unit}</span>
   </div>
   <div class="article-region__title">
     <h1 id="post-title">${escapeHtml(title)}</h1>
@@ -904,7 +912,7 @@ ${articleTagsMeta}
       <button id="share-post-button" type="button" hidden>Share</button>
       <button id="bookmark-post-button" type="button" hidden>Bookmark</button>
       <a href="/blog/rss.xml">RSS</a>
-      ${isWorkDeepDive ? '<a href="/work.html">Return to portfolio</a>' : ""}
+      ${isWorkDeepDive ? `<a href="${escapeHtml(projectLink)}">Return to portfolio</a>` : ""}
     </div>
   </div>
   ${heroPanelHtml}
@@ -921,21 +929,21 @@ ${trajectoryHtml.mobile}
     <p class="article-region__reading-signal">
       <span>${escapeHtml(regionLabel)}</span>
       <span>Published source</span>
-      <span>${contentCount} ${contentUnit}</span>
+      <span>${contentCount} ${debrief.mode === "photography" ? "real" : "authored"} ${unit}</span>
     </p>
   </div>
   <div id="post-body" class="article-debrief__body article-region__body" data-debrief-body>${bodyHtml}</div>
 </div>
 <nav class="article-region__adjacent" aria-label="Adjacent entries">
   <a id="prev-link" href="${escapeHtml(prevHref)}">
-    <span>[previous entry]</span>
+    <span>${previous ? "[previous entry]" : fallbackLabel}</span>
     <h2 id="prev-title">${escapeHtml(prevTitle)}</h2>
-    <small>← read entry</small>
+    <small>← ${previous ? "read entry" : fallbackAction}</small>
   </a>
   <a id="next-link" href="${escapeHtml(nextHref)}">
-    <span>[next entry]</span>
+    <span>${next ? "[next entry]" : fallbackLabel}</span>
     <h2 id="next-title">${escapeHtml(nextTitle)}</h2>
-    <small>read entry →</small>
+    <small>${next ? "read entry" : fallbackAction} →</small>
   </a>
 </nav>
 </article>
@@ -974,116 +982,6 @@ ${trajectoryHtml.mobile}
         link.removeAttribute("aria-current");
       }
     });
-
-    const BOOKMARKS_KEY = "ac.blog.bookmarks.v1";
-    const LEGACY_BOOKMARKS_KEYS = Object.freeze(["ac_blog_bookmarks_v1"]);
-    const CURRENT_POST_SLUG = ${JSON.stringify(String(post.slug || ""))};
-    const CURRENT_POST_TITLE = ${JSON.stringify(title)};
-    const CURRENT_POST_URL = ${JSON.stringify(canonicalPath)};
-    const sharePostButton = document.getElementById("share-post-button");
-    const bookmarkPostButton = document.getElementById("bookmark-post-button");
-
-    function loadBookmarks() {
-      const merged = new Set();
-      let shouldMigrate = false;
-      try {
-        [BOOKMARKS_KEY, ...LEGACY_BOOKMARKS_KEYS].forEach((key) => {
-          const raw = localStorage.getItem(key);
-          if (!raw) return;
-          if (key !== BOOKMARKS_KEY) shouldMigrate = true;
-          let parsed;
-          try {
-            parsed = JSON.parse(raw);
-          } catch (_error) {
-            return;
-          }
-          if (!Array.isArray(parsed)) return;
-          parsed
-            .map((value) => String(value || "").trim())
-            .filter(Boolean)
-            .forEach((value) => merged.add(value));
-        });
-        if (shouldMigrate) saveBookmarks(merged);
-      } catch (_error) {
-        // Valid bookmark values collected before storage became unavailable remain usable.
-      }
-      return merged;
-    }
-
-    function saveBookmarks(set) {
-      try {
-        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(Array.from(set).sort()));
-        LEGACY_BOOKMARKS_KEYS.forEach((key) => localStorage.removeItem(key));
-      } catch (_error) {
-        // Ignore write failures.
-      }
-    }
-
-    function setBookmarkButtonState(active) {
-      if (!bookmarkPostButton) return;
-      bookmarkPostButton.textContent = active ? "[BOOKMARKED]" : "[BOOKMARK]";
-      bookmarkPostButton.classList.toggle("border-tertiary/40", active);
-      bookmarkPostButton.classList.toggle("text-tertiary", active);
-      bookmarkPostButton.classList.toggle("bg-surface-container-highest", active);
-      bookmarkPostButton.classList.toggle("border-outline-variant/20", !active);
-      bookmarkPostButton.classList.toggle("text-secondary", !active);
-      bookmarkPostButton.setAttribute("aria-pressed", String(active));
-      bookmarkPostButton.setAttribute(
-        "aria-label",
-        active ? "Bookmarked — remove from saved reading" : "Bookmark — save for later reading"
-      );
-    }
-
-    async function shareCurrentPost() {
-      const absoluteUrl = new URL(CURRENT_POST_URL, window.location.origin).href;
-      if (navigator.share) {
-        try {
-          await navigator.share({
-            title: CURRENT_POST_TITLE || "Blog post",
-            url: absoluteUrl
-          });
-          return;
-        } catch (_error) {
-          // Continue to fallback.
-        }
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        try {
-          await navigator.clipboard.writeText(absoluteUrl);
-          return;
-        } catch (_error) {
-          // Continue to prompt fallback.
-        }
-      }
-      window.prompt("Copy post URL:", absoluteUrl);
-    }
-
-    if (sharePostButton) {
-      sharePostButton.hidden = false;
-      sharePostButton.addEventListener("click", () => {
-        shareCurrentPost();
-      });
-    }
-
-    if (bookmarkPostButton && CURRENT_POST_SLUG) {
-      bookmarkPostButton.hidden = false;
-      let bookmarks = loadBookmarks();
-      setBookmarkButtonState(bookmarks.has(CURRENT_POST_SLUG));
-      bookmarkPostButton.addEventListener("click", () => {
-        if (bookmarks.has(CURRENT_POST_SLUG)) {
-          bookmarks.delete(CURRENT_POST_SLUG);
-        } else {
-          bookmarks.add(CURRENT_POST_SLUG);
-        }
-        saveBookmarks(bookmarks);
-        setBookmarkButtonState(bookmarks.has(CURRENT_POST_SLUG));
-      });
-      window.addEventListener("storage", (event) => {
-        if (event.key !== BOOKMARKS_KEY && !LEGACY_BOOKMARKS_KEYS.includes(event.key)) return;
-        bookmarks = loadBookmarks();
-        setBookmarkButtonState(bookmarks.has(CURRENT_POST_SLUG));
-      });
-    }
   })();
 </script>
 </body></html>`;
@@ -1322,6 +1220,7 @@ function buildStaticBlog({ dbPath, outputRoot = ROOT_DIR, manifestPath } = {}) {
     const fullPosts = list.map((post) => getPostWithTopics(db, post.slug)).filter(Boolean);
     const workPosts = fullPosts.filter(isWorkPost);
     const workPostIndices = new Map(workPosts.map((post, index) => [post.slug, index]));
+    const projectLinks = portfolioReturnLinks(fs.readFileSync(path.join(ROOT_DIR, "work.html"), "utf8"));
 
     for (let i = 0; i < fullPosts.length; i += 1) {
       const post = fullPosts[i];
@@ -1334,7 +1233,8 @@ function buildStaticBlog({ dbPath, outputRoot = ROOT_DIR, manifestPath } = {}) {
         next = typeof workIndex === "number" ? workPosts[workIndex - 1] || null : null;
       }
 
-      const html = buildStaticPostHtml({ post, previous, next }).replace(/[ \t]+$/gm, "");
+      const projectLink = projectLinks.get(postPath(post.slug));
+      const html = buildStaticPostHtml({ post, previous, next, projectLink }).replace(/[ \t]+$/gm, "");
       const outputPath = path.join(outputBlogDir, `${post.slug}.html`);
       fs.writeFileSync(outputPath, html, "utf8");
     }

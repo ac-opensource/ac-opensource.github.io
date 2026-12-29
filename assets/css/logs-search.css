@@ -7,6 +7,10 @@
   margin-top: clamp(1.4rem, 3.4vh, 2.4rem);
 }
 
+@media (min-width: 768px) {
+  #blog-feed { scroll-margin-top: 5rem; }
+}
+
 .galaxy-tuner--console .galaxy-tuner__heading {
   position: static;
   width: auto;
@@ -70,7 +74,7 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 0.95rem;
+  font-size: 1rem;
   outline: none;
 }
 
@@ -80,7 +84,7 @@
 }
 
 .galaxy-tuner--console .galaxy-tuner__search button[type="reset"] {
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0 0.75rem;
   border-radius: 0.4rem;
   color: var(--muted);
@@ -96,7 +100,32 @@
 
 /* Clear appears only once there is something to clear. */
 .galaxy-tuner--console .galaxy-tuner__search:has(input:placeholder-shown) button[type="reset"] {
-  visibility: hidden;
+  display: none;
+}
+
+.galaxy-tuner__empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  scroll-margin-top: 12rem;
+  color: var(--ink);
+  font: 500 0.875rem/1.5 var(--sans);
+}
+
+.galaxy-tuner__empty p { margin: 0; }
+.galaxy-tuner[data-empty-saved] .galaxy-suggestions { display: none; }
+.galaxy-tuner__empty button {
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  border: none;
+  background: none;
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 
 /* ---------- Quick subjects ---------- */
@@ -142,6 +171,11 @@
 
 /* ---------- Category pills, dotted in each category's node colour ---------- */
 .galaxy-hero .galaxy-tuner--console .galaxy-categories {
+  display: grid;
+  container-type: inline-size;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  overflow: visible;
   gap: 0.4rem;
   margin-top: 1rem;
   padding-top: 1rem;
@@ -151,9 +185,13 @@
 .galaxy-hero .galaxy-tuner--console .galaxy-categories button {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  min-height: 2.25rem;
-  padding: 0.4rem 0.8rem;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.4rem clamp(0.4rem, 1.5vw, 0.8rem);
+  letter-spacing: 0.045em;
+  text-align: start;
+  line-height: 1.3;
+  scroll-margin-top: 8rem;
   border: 1px solid var(--line);
   border-radius: 0.45rem;
   background: transparent;
@@ -209,6 +247,52 @@
   min-width: 1.3rem;
   min-height: 1.3rem;
   font-size: 0.66rem;
+}
+
+.galaxy-tuner--console :is(.galaxy-category-count, .galaxy-saved-filter__count) {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 20rem) {
+  .galaxy-saved-filter__label span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
+
+.galaxy-tuner--console::after { display: none; }
+
+.galaxy-entry__actions :is(a, button) {
+  min-height: 2.75rem;
+  justify-content: center;
+  scroll-margin-top: 8rem;
+}
+
+.galaxy-entry__actions [data-bookmark-error] {
+  flex-basis: 100%;
+  color: var(--ink);
+  font: 600 0.875rem/1.5 var(--sans);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+@media (min-width: 600px) and (max-width: 767px), (min-width: 1560px) {
+  .galaxy-hero .galaxy-tuner--console .galaxy-categories {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .galaxy-suggestions button,
+  .galaxy-tuner--console .galaxy-tuner__heading,
+  .galaxy-tuner--console .galaxy-results-link {
+    min-height: 2.75rem;
+  }
 }
 
 /* ---------- From the galaxy to the matching entries ---------- */

@@ -24,7 +24,14 @@ function main() {
     fs.mkdirSync(path.join(tempRoot, "blog"), { recursive: true });
     fs.writeFileSync(
       path.join(tempRoot, "work.html"),
-      fixturePage("Public work", '<aside data-search-exclude><p>private@example.com +64 21 555 0199</p></aside><section><h2 id="reliability">Release reliability</h2><p>Verified Android and iOS delivery evidence.</p></section>'),
+      fixturePage("Public work", `
+        <aside data-search-exclude><p>private@example.com +64 21 555 0199</p></aside>
+        <section><h2 id="reliability">Release reliability</h2><p>Verified Android and iOS delivery evidence.</p></section>
+        <article id="project-reader" data-portfolio-entry>
+          <div>Offline reading</div><h3>Reader</h3><p>Page bookmarks</p>
+        </article>
+        <nav><a href="/other"><svg></svg><h2 id="next-title">Unrelated article</h2>Read entry</a></nav>
+      `),
       "utf8"
     );
     fs.writeFileSync(
@@ -44,6 +51,13 @@ function main() {
     assert.equal(firstIndex.documents[0].url, "/work.html");
     assert.equal(firstIndex.documents[0].type, "Portfolio");
     assert.equal(firstIndex.documents[0].sections.find((section) => section.id === "reliability")?.title, "Release reliability");
+    const reader = firstIndex.documents[0].sections.find((section) => section.id === "project-reader");
+    assert.equal(reader?.title, "Reader");
+    assert.match(reader.text, /Offline reading/);
+    assert.match(reader.text, /Page bookmarks/);
+    assert(!firstIndex.documents[0].sections.find(section => section.id === "reliability").text.includes("Offline reading"));
+    assert(!serialized.includes("Unrelated article") && !serialized.includes("Read entry"),
+      "Adjacent navigation headings must not create results in the current page.");
     assert(!serialized.includes("HIDDEN_SQLITE_SECRET"), "Unlisted staging HTML leaked into the search index.");
     assert(!serialized.includes("private@example.com") && !serialized.includes("+64 21 555 0199"),
       "Explicitly excluded contact data leaked into the search index.");

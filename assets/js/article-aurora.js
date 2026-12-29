@@ -3,7 +3,7 @@
   const canvas = document.querySelector(".article-aurora");
   const ctx = canvas?.getContext("2d", { alpha: true });
   if (!ctx) return;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active), print");
   const touch = matchMedia("(pointer: coarse)").matches;
   const pause = document.querySelector("[data-aurora-pause]");
   let paused = false, quietUntil = 0, viewportWidth = 0;
@@ -130,6 +130,8 @@
   }
   function sync() {
     cancelAnimationFrame(frame);
+    if (pause) pause.hidden = reduced.matches;
+    if (document.documentElement.dataset.universeMotion === "depart") return;
     draw();
     if (!paused && !reduced.matches && !document.hidden) { last = performance.now(); frame = requestAnimationFrame(tick); }
   }
@@ -144,7 +146,6 @@
     sync();
   }
   if (pause) {
-    pause.hidden = false;
     pause.addEventListener("click", () => {
       paused = !paused;
       pause.setAttribute("aria-pressed", String(paused));
@@ -157,6 +158,8 @@
   }
   addEventListener("resize", resize, { passive: true });
   document.addEventListener("visibilitychange", sync);
+  document.addEventListener("universe-perspective:depart", sync);
+  document.addEventListener("universe-perspective:settled", sync);
   reduced.addEventListener("change", sync);
   resize();
 })();

@@ -2760,7 +2760,16 @@
   // Warm the sprites for this page's neighbourhood while the visitor reads, so
   // the first click never pays for them.
   function warmSprites() {
-    if (motionIsReduced() || transitionInFlight) return;
+    if (motionIsReduced() || transitionInFlight || document.hidden || navigator.connection?.saveData) return;
+    if (root.dataset.bigBang && root.dataset.bigBang !== "complete") {
+      const observer = new MutationObserver(() => {
+        if (root.dataset.bigBang && root.dataset.bigBang !== "complete") return;
+        observer.disconnect();
+        window.requestIdleCallback(warmSprites, { timeout: 2500 });
+      });
+      observer.observe(root, { attributes: true, attributeFilter: ["data-big-bang"] });
+      return;
+    }
     const kinds = new Set([currentDestination().landmark.kind, "orbital", "supernova", "nebula", "galaxy"]);
     try { prepareLandmarks([...kinds]); prepareNebulaVolume(); prepareSolidField(); } catch (_error) { /* rendered lazily instead */ }
   }

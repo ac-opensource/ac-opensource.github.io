@@ -103,6 +103,7 @@
   const bandsElement = root.querySelector("[data-stellar-bands]");
   const readoutElement = root.querySelector("[data-stellar-readout]");
   const statusElement = root.querySelector("[data-stellar-status]");
+  const atlas = root.querySelector(".stellar-atlas");
   const stageElement = root.querySelector(".stellar-spectrum__stage");
   const projectionButtons = Array.from(root.querySelectorAll("[data-tree-projection]"));
   const zoomRange = root.querySelector("[data-tree-zoom-range]");
@@ -114,10 +115,11 @@
   const themeButton = root.querySelector("[data-about-theme-toggle]");
   const evidenceDetails = document.getElementById("profile-map-evidence");
   const labJournal = document.getElementById("about-lab-journal");
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+  const printMedia = window.matchMedia("print");
   const touch = window.matchMedia("(pointer: coarse)");
   const mobileTreeInteraction = window.matchMedia("(max-width: 720px)");
-  if (!bandsElement || !readoutElement || !statusElement || !stageElement || !evidenceDetails) return;
+  if (!atlas || !bandsElement || !readoutElement || !statusElement || !stageElement || !evidenceDetails) return;
 
   let motionPaused = false;
   const motionButton = root.querySelector("[data-tree-motion-toggle]");
@@ -146,6 +148,8 @@
   let popupReturnTarget = null;
   let rootMarkerElement = null;
   let evidenceBackdropElement = null;
+  let sourceReturnTarget = null;
+  let clearSourceFilter = null;
   let sourcePanelOpen = false;
   let idleRotationFrame = 0;
   let idleRotationTimer = 0;
@@ -257,6 +261,7 @@
 
   function readLocationState() {
     const params = new URLSearchParams(window.location.search);
+    popupReturnTarget = null;
     state.scan = "combined";
     state.bandId = params.get("band");
     state.nodeId = params.get("node");
@@ -605,7 +610,7 @@
       element("h3", "", `${band.dataset.label} · ${band.axis.label}`),
       element("p", "stellar-spectrum__readout-summary", band.axis.description)
     );
-    appendMeta([`${band.nodes.length} signals`, `${refs.length} sources`]);
+    appendMeta([`${band.nodes.length} signals`, `${refs.length} ${refs.length === 1 ? "source" : "sources"}`]);
     readoutElement.append(element("h4", "", "Evidence"), renderSourceContexts(refs));
   }
 
@@ -788,7 +793,7 @@
 
   function canRunIdleRotation() {
     return idleRotationStarted && !motionPaused && !reducedMotion.matches
-      && !document.hidden
+      && !document.hidden && !printMedia.matches && !document.documentElement.dataset.universeMotion
       && stageIsVisible
       && !state.bandId
       && !sourcePanelOpen
@@ -842,7 +847,7 @@
       const zoomAdjustedSpeed = IDLE_ROTATION_SPEED / zoomMotionScale();
       if (state.projection === "free") {
         state.yaw = normalizeAngle(state.yaw + boundedElapsed * zoomAdjustedSpeed);
-        syncCameraControls();
+        root.dataset.treeYaw = state.yaw.toFixed(3);
       } else {
         fixedViewPhase += boundedElapsed * zoomAdjustedSpeed * 1.8;
       }
@@ -984,6 +989,10 @@
   }
 
   function setEvidenceOpen(open, { focus = false, rowId = "" } = {}) {
+    if (open) {
+      sourceReturnTarget = rowId ? readoutElement.querySelector(".stellar-spectrum__table-link") : rootMarkerElement;
+      if (!clearSourceFilter) clearSourceFilter = bindSourceFilter();
+    }
     sourcePanelOpen = Boolean(open);
     evidenceDetails.open = sourcePanelOpen;
     evidenceDetails.dataset.panelOpen = String(sourcePanelOpen);
@@ -995,16 +1004,73 @@
     syncEvidenceTrigger();
     noteCameraInteraction();
     if (!sourcePanelOpen) {
-      if (focus) rootMarkerElement?.focus();
+      clearSourceFilter?.();
+      if (focus) (sourceReturnTarget?.isConnected ? sourceReturnTarget : rootMarkerElement)?.focus();
+      sourceReturnTarget = null;
       return;
     }
     window.requestAnimationFrame(() => {
+      if (!sourcePanelOpen) return;
       const row = rowId ? document.getElementById(rowId) : null;
       const scroller = evidenceDetails.querySelector(".profile-map-evidence__body");
-      if (!rowId) scroller?.scrollTo({ top: 0, left: 0, behavior: "instant" });
-      row?.scrollIntoView({ block: "center", inline: "nearest" });
-      if (focus) evidenceDetails.querySelector("summary")?.focus();
+      evidenceDetails.scrollIntoView({ block: "nearest", behavior: "instant" });
+      const top = row ? row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        + scroller.scrollTop - Math.max(0, (scroller.clientHeight - row.offsetHeight) / 2) : 0;
+      scroller.scrollTo({ top, left: 0, behavior: "instant" });
+      const target = row || evidenceDetails.querySelector("summary");
+      if (row) row.tabIndex = -1;
+      if (focus) target.focus({ preventScroll: true });
     });
+  }
+
+  function bindSourceFilter() {
+    const body = evidenceDetails.querySelector(".profile-map-evidence__body");
+    const normalize = text => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const rows = Array.from(body.querySelectorAll("tbody tr"), row => ({
+      row, text: normalize(Array.from(row.cells, cell => cell.textContent).join(" "))
+    }));
+    const bar = element("div", "profile-map-evidence__filter");
+    const input = element("input");
+    input.type = "search";
+    input.placeholder = "Filter sources";
+    input.setAttribute("aria-label", input.placeholder);
+    const clear = element("button", "", "Clear");
+    clear.type = "button";
+    clear.setAttribute("aria-label", "Clear source filter");
+    const count = element("span");
+    count.setAttribute("role", "status");
+    const empty = element("div", "profile-map-evidence__empty", "No matches. Try a topic like Android or a source like MySTC.");
+    bar.append(input, clear, count);
+    body.before(bar);
+    body.prepend(empty);
+    const update = () => {
+      const terms = normalize(input.value).split(/\s+/).filter(Boolean);
+      let matches = 0;
+      for (const { row, text } of rows) {
+        const show = terms.every(term => text.includes(term));
+        row.toggleAttribute("data-filtered-out", !show);
+        if (show) matches++;
+      }
+      clear.hidden = !input.value;
+      count.textContent = matches + (matches === 1 ? " topic" : " topics");
+      empty.hidden = !!matches;
+      body.scrollTop = 0;
+    };
+    const reset = () => {
+      if (!input.value) return;
+      input.value = "";
+      update();
+      if (sourcePanelOpen) input.focus({ preventScroll: true });
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || event.isComposing || !input.value) return;
+      event.preventDefault();
+      reset();
+    });
+    clear.addEventListener("click", reset);
+    update();
+    return reset;
   }
 
   function bindEvidencePanel() {
@@ -1015,12 +1081,20 @@
     evidenceDetails.setAttribute("inert", "");
     evidenceDetails.classList.add("profile-map-evidence--tree-panel");
     const summary = evidenceDetails.querySelector("summary");
+    summary?.setAttribute("aria-label", "Close sources and map key");
     summary?.addEventListener("click", (event) => {
       event.preventDefault();
       if (sourcePanelOpen) setEvidenceOpen(false, { focus: true });
     });
+    evidenceDetails.addEventListener("keydown", event => {
+      if (event.key !== "Tab") return;
+      window.requestAnimationFrame(() => {
+        if (sourcePanelOpen && !evidenceDetails.contains(document.activeElement)) setEvidenceOpen(false);
+      });
+    });
     const backdrop = element("button", "stellar-tree__source-backdrop");
     backdrop.type = "button";
+    backdrop.tabIndex = -1;
     backdrop.hidden = true;
     backdrop.dataset.sourceDismiss = "";
     backdrop.setAttribute("aria-label", "Close sources and map key");
@@ -1065,7 +1139,6 @@
       root.dataset.sourceIndex = sourcePanelOpen ? "open" : "closed";
       syncEvidenceTrigger();
     };
-    const printMedia = window.matchMedia("print");
     window.addEventListener("beforeprint", preparePrintSources);
     window.addEventListener("afterprint", restorePrintSources);
     const handlePrintMedia = (event) => event.matches ? preparePrintSources() : restorePrintSources();
@@ -1273,50 +1346,44 @@
     return { paths, stars, controlPoints };
   }
 
-  function rotateWithCamera(point, yaw, pitch, roll) {
+  function treeRotation() {
+    if (state.projection === "top") {
+      const spin = fixedViewPhase * 0.48;
+      const cosine = Math.cos(spin);
+      const sine = Math.sin(spin);
+      return point => ({
+        x: point.x * cosine + point.z * sine,
+        y: -point.x * sine + point.z * cosine,
+        z: -point.y
+      });
+    }
+    const { yaw, pitch, roll } = state.projection === "front" ? frontProjectionCamera() : state;
     const cosineYaw = Math.cos(yaw);
     const sineYaw = Math.sin(yaw);
     const cosinePitch = Math.cos(pitch);
     const sinePitch = Math.sin(pitch);
     const cosineRoll = Math.cos(roll);
     const sineRoll = Math.sin(roll);
-    const yawedX = point.x * cosineYaw + point.z * sineYaw;
-    const firstDepth = -point.x * sineYaw + point.z * cosineYaw;
-    const pitchedY = point.y * cosinePitch - firstDepth * sinePitch;
-    const pitchedDepth = point.y * sinePitch + firstDepth * cosinePitch;
-    return {
-      x: yawedX * cosineRoll - pitchedY * sineRoll,
-      y: yawedX * sineRoll + pitchedY * cosineRoll,
-      z: pitchedDepth
+    return point => {
+      const yawedX = point.x * cosineYaw + point.z * sineYaw;
+      const firstDepth = -point.x * sineYaw + point.z * cosineYaw;
+      const pitchedY = point.y * cosinePitch - firstDepth * sinePitch;
+      const pitchedDepth = point.y * sinePitch + firstDepth * cosinePitch;
+      return {
+        x: yawedX * cosineRoll - pitchedY * sineRoll,
+        y: yawedX * sineRoll + pitchedY * cosineRoll,
+        z: pitchedDepth
+      };
     };
   }
 
-  function rotateTreePoint(point) {
-    if (state.projection === "front") {
-      const camera = frontProjectionCamera();
-      return rotateWithCamera(point, camera.yaw, camera.pitch, camera.roll);
-    }
-    if (state.projection === "top") {
-      const spin = fixedViewPhase * 0.48;
-      const cosine = Math.cos(spin);
-      const sine = Math.sin(spin);
-      return {
-        x: point.x * cosine + point.z * sine,
-        y: -point.x * sine + point.z * cosine,
-        z: -point.y
-      };
-    }
-    return rotateWithCamera(point, state.yaw, state.pitch, state.roll);
-  }
-
-  function projectTreePoint(point, width, height, offsetX = 0, offsetY = 0, originY = height * 0.5) {
-    const rotated = rotateTreePoint(point);
+  function projectTreePoint(point, rotate, baseScale, centerX, centerY) {
+    const rotated = rotate(point);
     const cameraDistance = 12.5;
-    const baseScale = Math.min(width / 8.6, height / 18.5) * state.zoom;
     const perspective = clamp(cameraDistance / (cameraDistance - rotated.z), 0.48, 1.75);
     return {
-      x: offsetX + width * 0.5 + rotated.x * baseScale * perspective,
-      y: offsetY + originY - rotated.y * baseScale * perspective,
+      x: centerX + rotated.x * baseScale * perspective,
+      y: centerY - rotated.y * baseScale * perspective,
       depth: rotated.z,
       scale: perspective,
       visible: cameraDistance - rotated.z > 1.2
@@ -1350,7 +1417,8 @@
   // Keep stars on their actual projected branches; only nudge the text.
   function arrangeTreeLabels(projected, width, height) {
     const { controls, leaderLayer } = treeScene;
-    leaderLayer.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const viewBox = `0 0 ${width} ${height}`;
+    if (leaderLayer.getAttribute("viewBox") !== viewBox) leaderLayer.setAttribute("viewBox", viewBox);
     const compactLayout = mobileTreeInteraction.matches;
     const minimumLabelY = compactLayout ? 32 : 94;
     width = Math.max(180, width - 76);
@@ -1363,7 +1431,11 @@
       const control = controls.get(key);
       const target = key.startsWith("node:")
         ? control.querySelector(".stellar-spectrum__node-label") : control;
-      treeScene.labelSizes.set(key, { w: target.offsetWidth, h: target.offsetHeight });
+      treeScene.labelSizes.set(key, {
+        mark: control.querySelector(".stellar-spectrum__node-mark"),
+        w: target.offsetWidth,
+        h: target.offsetHeight
+      });
     }
     treeScene.leaderLines ||= [];
     let leaderCount = 0;
@@ -1389,7 +1461,6 @@
       const { x, y } = best;
       control.style.left = `${x + w / 2}px`;
       control.style.top = `${y + h / 2}px`;
-      delete control.dataset.treeEdge;
       // Popup anchors use the same small displacement as the branch control.
       projected.set(key, { ...point, x: x + w / 2, y: y + h / 2 });
       occupied.push({ x, y, w, h });
@@ -1405,9 +1476,7 @@
         return a[1].y - b[1].y;
       });
     for (const [key, point] of nodes) {
-      const control = controls.get(key);
-      const label = control.querySelector(".stellar-spectrum__node-label");
-      const { w, h } = treeScene.labelSizes.get(key);
+      const { mark, w, h } = treeScene.labelSizes.get(key);
       let best;
       // Try the nearest free edges of placed labels instead of stopping at a
       // fixed 90px radius, which leaves dense branches overlapping on phones.
@@ -1457,8 +1526,13 @@
         }
       }
       occupied.push(best);
-      label.style.setProperty("--label-x", `${best.x - point.x}px`);
-      label.style.setProperty("--label-y", `${best.y + h / 2 - point.y}px`);
+      const control = controls.get(key);
+      const x = best.x + w / 2;
+      const y = best.y + h / 2;
+      control.style.left = `${x}px`;
+      control.style.top = `${y}px`;
+      mark.style.transform = `translate(${point.x - x}px, ${point.y - y}px)`;
+      projected.set(key, { ...point, x, y });
       if (Math.abs(best.y + h / 2 - point.y) > 12
         || Math.min(Math.abs(best.x - point.x), Math.abs(best.x + w - point.x)) > 20) {
         let line = treeScene.leaderLines[leaderCount++];
@@ -1475,7 +1549,8 @@
       }
     }
     for (let index = leaderCount; index < treeScene.leaderLines.length; index++) {
-      treeScene.leaderLines[index].setAttribute("display", "none");
+      const line = treeScene.leaderLines[index];
+      if (!line.hasAttribute("display")) line.setAttribute("display", "none");
     }
   }
 
@@ -1509,8 +1584,12 @@
     const requestedPixelRatio = Math.min(2, window.devicePixelRatio || 1);
     const pixelRatio = Math.min(requestedPixelRatio, Math.sqrt(CANVAS_PIXEL_BUDGET / (width * height)));
     const sceneOriginY = sceneWidth <= 720 ? sceneHeight * 0.52 : sceneHeight * 0.5;
-    const projectCanvasPoint = (point) => projectTreePoint(point, sceneWidth, sceneHeight, canvasOffsetX, canvasOffsetY, sceneOriginY);
-    const projectControlPoint = (point) => projectTreePoint(point, sceneWidth, sceneHeight, controlsOffsetX, controlsOffsetY, sceneOriginY);
+    const rotate = treeRotation();
+    const centerX = canvasOffsetX + sceneWidth * .5;
+    const centerY = canvasOffsetY + sceneOriginY;
+    const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
+    const projectCanvasPoint = point => projectTreePoint(point, rotate, baseScale, centerX, centerY);
+    const projectControlPoint = point => projectTreePoint(point, rotate, baseScale, controlsOffsetX + sceneWidth * .5, controlsOffsetY + sceneOriginY);
     if (canvas.width !== Math.round(width * pixelRatio) || canvas.height !== Math.round(height * pixelRatio)) {
       canvas.width = Math.round(width * pixelRatio);
       canvas.height = Math.round(height * pixelRatio);
@@ -1526,10 +1605,7 @@
       butterflyRenderer = window.createAboutButterflyField?.(butterflyCanvas) || null;
     }
     const axes = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }]
-      .flatMap((axis) => { const rotated = rotateTreePoint(axis); return [rotated.x, rotated.y, rotated.z]; });
-    const centerX = canvasOffsetX + sceneWidth * .5;
-    const centerY = canvasOffsetY + sceneOriginY;
-    const baseScale = Math.min(sceneWidth / 8.6, sceneHeight / 18.5) * state.zoom;
+      .flatMap((axis) => { const rotated = rotate(axis); return [rotated.x, rotated.y, rotated.z]; });
     const butterflyReady = butterflyRenderer?.draw({
       width, height, centerX, centerY, baseScale: baseScale * 1.25, axes,
       lightTheme: document.documentElement.dataset.aboutTheme === "light"
@@ -1555,15 +1631,18 @@
       if (projected.visible) drawables.push({ type: "star", projected, star, depth: projected.depth - 8 });
     });
     geometry.paths.forEach((path) => {
-      for (let index = 0; index < path.points.length - 1; index += 1) {
-        const first = projectCanvasPoint(path.points[index]);
-        const last = projectCanvasPoint(path.points[index + 1]);
+      let last = projectCanvasPoint(path.points[0]);
+      for (let index = 1; index < path.points.length; index += 1) {
+        const first = last;
+        last = projectCanvasPoint(path.points[index]);
         if (!first.visible || !last.visible) continue;
         drawables.push({ type: "segment", first, last, path, depth: (first.depth + last.depth) / 2 });
       }
     });
     drawables.sort((first, last) => first.depth - last.depth);
 
+    let maturity = null;
+    context.lineCap = "round";
     for (const drawable of drawables) {
       if (drawable.type === "star") {
         const radius = clamp(drawable.star.size * drawable.projected.scale, 0.5, 3.2);
@@ -1587,8 +1666,10 @@
         context.globalAlpha = path.kind === "filament" ? path.alpha * 0.5 : path.alpha * 0.015;
         context.strokeStyle = path.color;
         context.lineWidth = clamp(path.width * baseScale * ((first.scale + last.scale) / 2) * 0.58, 0.35, path.kind === "trunk" ? 2.8 : path.kind === "limb" ? 1.9 : 1.05);
-        context.setLineDash(path.maturity === "shipped" ? [] : path.maturity === "published" ? [5, 6] : [2, 7]);
-        context.lineCap = "round";
+        if (maturity !== path.maturity) {
+          maturity = path.maturity;
+          context.setLineDash(maturity === "shipped" ? [] : maturity === "published" ? [5, 6] : [2, 7]);
+        }
         context.beginPath();
         context.moveTo(first.x, first.y);
         context.lineTo(last.x, last.y);
@@ -1603,16 +1684,13 @@
       projectedControls.set(key, projected);
       const control = controls.get(key);
       if (!control) return;
-      control.style.left = `${projected.x}px`;
-      control.style.top = `${projected.y}px`;
-      control.style.setProperty("--projected-scale", String(clamp(projected.scale, 0.72, 1.24)));
-      control.style.setProperty("--projected-depth", String(projected.depth));
-      control.style.zIndex = String(20 + Math.round((projected.depth + 7) * 4));
-      control.hidden = !projected.visible;
-      delete control.dataset.treeEdge;
+      const hidden = !projected.visible;
+      if (control.hidden !== hidden) control.hidden = hidden;
+      if (!key.startsWith("node:")) return;
       const visibleX = projected.x + controlsLayerOffsetLeft;
-      if (visibleX < 88) control.dataset.treeEdge = "left";
-      else if (visibleX > sceneWidth - 88) control.dataset.treeEdge = "right";
+      const edge = visibleX < 88 ? "left" : visibleX > sceneWidth - 88 ? "right" : "";
+      if (edge && control.dataset.treeEdge !== edge) control.dataset.treeEdge = edge;
+      else if (!edge && control.dataset.treeEdge) delete control.dataset.treeEdge;
     });
     arrangeTreeLabels(projectedControls, sceneWidth, sceneHeight);
     treeScene.projectedControls = projectedControls;
@@ -1639,7 +1717,8 @@
     const inset = 12;
     const viewportInset = 8;
     const topbarBottom = document.getElementById("site-topbar")?.getBoundingClientRect().bottom || 0;
-    const viewportTop = clamp(Math.max(viewportInset, topbarBottom + viewportInset) - stageBounds.top, inset, stageHeight - inset);
+    const guideInset = (treeGuide?.offsetHeight || 0) + viewportInset;
+    const viewportTop = clamp(topbarBottom + viewportInset - stageBounds.top, Math.max(inset, guideInset), stageHeight - inset);
     const viewportBottom = clamp(window.innerHeight - viewportInset - stageBounds.top, inset, stageHeight - inset);
     const availableViewportHeight = Math.max(1, viewportBottom - viewportTop);
     readoutElement.style.setProperty("--popup-available-height", `${availableViewportHeight}px`);
@@ -1863,6 +1942,7 @@
     };
     canvas.addEventListener("pointerup", release);
     canvas.addEventListener("pointercancel", release);
+    canvas.addEventListener("lostpointercapture", release);
     canvas.addEventListener("wheel", (event) => {
       if (mobileTreeInteraction.matches && treeInteractionLocked) return;
       if (!(event.ctrlKey || event.metaKey)) return;
@@ -1877,11 +1957,22 @@
   }
 
   function renderBands() {
+    root.dataset.treeFocus = state.bandId ? "branch" : "overview";
+    const visibleBands = bandsForMode(state.scan);
+    if (treeScene?.scan === state.scan) {
+      treeScene.controls.forEach(control => {
+        const { nodeId, bandTrigger } = control.dataset;
+        if (!nodeId && !bandTrigger) return;
+        const selected = nodeId ? state.nodeId === nodeId : state.bandId === bandTrigger;
+        control.setAttribute("aria-pressed", String(selected));
+      });
+      treeScene.geometry = buildTreeGeometry(visibleBands);
+      drawTreeScene();
+      return;
+    }
     treeScene?.resizeObserver?.disconnect();
     treeScene = null;
-    root.dataset.treeFocus = state.bandId ? "branch" : "overview";
     bandsElement.replaceChildren();
-    const visibleBands = bandsForMode(state.scan);
     const viewport = element("div", "stellar-tree__viewport");
     const canvas = element("canvas", "stellar-tree__canvas");
     canvas.setAttribute("aria-hidden", "true");
@@ -1938,6 +2029,7 @@
       drawTreeScene();
     }) : null;
     treeScene = {
+      scan: state.scan,
       viewport,
       canvas,
       leaderLayer,
@@ -1970,44 +2062,31 @@
     const selected = state.nodeId && nodeIndex.get(state.nodeId);
     if (selected) detail += ` · ${selected.node.label}`;
     else if (state.bandId) detail += ` · ${bandForId(state.bandId).axis.label}`;
-    statusElement.textContent = `[scan: ${detail}]`;
+    const status = `[scan: ${detail}]`;
+    if (statusElement.textContent !== status) statusElement.textContent = status;
     if (treeGuide) {
       const focusedBand = state.bandId && bandForId(state.bandId);
-      treeGuide.textContent = focusedBand
-        ? `${focusedBand.axis.label} · Select a star to explore its sources`
-        : `Drag to explore · Select a star or branch`;
+      let guide = "Drag to explore · Select a label or star";
+      if (focusedBand) guide = `${focusedBand.axis.label} · Select a label for sources`;
+      else if (mobileTreeInteraction.matches) {
+        guide = treeInteractionLocked ? "Tap a label · Unlock to rotate" : "Drag to rotate · Pinch to zoom";
+      }
+      if (treeGuide.textContent !== guide) treeGuide.textContent = guide;
     }
   }
 
-  function restoreFocus(options) {
-    if (!options || !options.focus) return;
-    const focus = (target) => {
-      if (!target) return;
-      if (options.preventFocusScroll) target.focus({ preventScroll: true });
-      else target.focus();
-    };
-    window.requestAnimationFrame(() => {
-      if (options.focus === "node" && (options.focusId || state.nodeId)) {
-        const nodeId = options.focusId || state.nodeId;
-        const nodeControl = root.querySelector(`[data-node-id="${nodeId}"]`);
-        if (nodeControl && !nodeControl.hidden) {
-          focus(nodeControl);
-          return;
-        }
-        const parentBandId = nodeIndex.get(nodeId)?.bandId;
-        const parentBandControl = parentBandId
-          ? root.querySelector(`[data-band-trigger="${parentBandId}"]`)
-          : null;
-        if (parentBandControl && !parentBandControl.hidden) focus(parentBandControl);
-        else focus(stageElement);
-      } else if (options.focus === "band" && options.focusId) {
-        const bandControl = root.querySelector(`[data-band-trigger="${options.focusId}"]`);
-        if (bandControl && !bandControl.hidden) focus(bandControl);
-        else focus(stageElement);
-      } else if (options.focus === "popup") {
-        focus(readoutElement.querySelector(".stellar-tree__popup-close"));
-      }
-    });
+  function restoreFocus({ focus, focusId } = {}) {
+    if (!focus) return;
+    if (focus === "popup") {
+      readoutElement.querySelector(".stellar-tree__popup-close")?.focus();
+      return;
+    }
+    let target = treeScene.controls.get(focus + ":" + focusId);
+    if (focus === "node" && (!target || target.hidden)) {
+      target = treeScene.controls.get("band:" + nodeIndex.get(focusId)?.bandId);
+    }
+    if (target && !target.hidden) target.focus();
+    else stageElement.focus();
   }
 
   function closePopup({ restore = false } = {}) {
@@ -2033,8 +2112,8 @@
   function render(options = {}) {
     syncPageLens();
     syncCameraControls();
-    renderBands();
     renderReadout();
+    renderBands();
     updateStatus();
     applyHighlights();
     restoreFocus(options);
@@ -2045,6 +2124,7 @@
   }
 
   function updateProjectionControls() {
+    if (root.dataset.treeProjection === state.projection) return;
     root.dataset.treeProjection = state.projection;
     projectionButtons.forEach((button) => {
       const selected = button.dataset.treeProjection === state.projection;
@@ -2056,13 +2136,12 @@
     updateProjectionControls();
     const percentage = Math.round(state.zoom * 100);
     if (zoomRange && syncZoomRange) {
-      zoomRange.value = String(percentage);
-      zoomRange.setAttribute("aria-valuetext", `${percentage} percent`);
+      if (zoomRange.valueAsNumber !== percentage) zoomRange.value = String(percentage);
+      if (zoomRange.getAttribute("aria-valuetext") !== `${percentage} percent`) {
+        zoomRange.setAttribute("aria-valuetext", `${percentage} percent`);
+      }
     }
-    if (zoomOutput) {
-      zoomOutput.value = `${percentage}%`;
-      zoomOutput.textContent = `${percentage}%`;
-    }
+    if (zoomOutput && zoomOutput.value !== `${percentage}%`) zoomOutput.value = `${percentage}%`;
     root.dataset.treeYaw = state.yaw.toFixed(3);
     root.dataset.treePitch = state.pitch.toFixed(3);
     root.dataset.treeRoll = state.roll.toFixed(3);
@@ -2113,7 +2192,7 @@
   function bindCameraKeyboard() {
     stageElement.addEventListener("keydown", (event) => {
       const target = event.target;
-      if (target instanceof Element && target.closest("button, a, input, select, textarea")) return;
+      if (target instanceof Element && target.closest("button, a, input, select, textarea, .profile-map-evidence")) return;
       const rotationStep = Math.PI / 18;
       const isRotationKey = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key);
       let handled = true;
@@ -2189,7 +2268,7 @@
 
   function bindEscapeControl() {
     window.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       if (sourcePanelOpen) {
         event.preventDefault();
         setEvidenceOpen(false, { focus: true });
@@ -2207,6 +2286,7 @@
       if (sourcePanelOpen && !target.closest(".profile-map-evidence--tree-panel, .stellar-tree__root")) {
         setEvidenceOpen(false);
       }
+      if (sourcePanelOpen) return;
       if (!state.bandId || !target.closest("#stellar-spectrum-panel")) return;
       if (target.closest("[data-stellar-readout], [data-band-trigger], [data-node-id], .stellar-tree__toolbar, .stellar-tree__root")) return;
       clearTreeSelection();
@@ -2227,13 +2307,23 @@
   }
 
   async function enhance() {
+    atlas.setAttribute("aria-busy", "true");
+    evidenceDetails.hidden = true;
+    if (treeGuide) treeGuide.textContent = "Loading profile…";
     try {
-      const response = await fetch(DATA_URL, { headers: { Accept: "application/json" } });
+      const response = await fetch(DATA_URL, {
+        headers: { Accept: "application/json" }, signal: window.AbortSignal?.timeout?.(8000)
+      });
       if (!response.ok) throw new Error(`Profile map request failed: ${response.status}`);
       normalizeProfile(await response.json());
       readLocationState();
       writeLocationState("replaceState");
+      root.classList.add("stellar-spectrum--enhanced");
+      stageElement.hidden = false;
+      render();
       bindEvidencePanel();
+      evidenceDetails.hidden = false;
+      atlas.removeAttribute("aria-busy");
       bindTreeInteractionControl();
       bindProjectionControls();
       bindReducedMotionZoom();
@@ -2268,18 +2358,23 @@
         }
         syncIdleRotation();
       });
-      root.classList.add("stellar-spectrum--enhanced");
-      stageElement.hidden = false;
       if (labJournal && "MutationObserver" in window) {
         new MutationObserver(() => applyHighlights()).observe(labJournal, { childList: true, subtree: true });
       }
-      render();
-      if (document.documentElement.dataset.universeMotion === "arrive") {
-        document.addEventListener("universe-perspective:settled", startIdleRotation, { once: true });
-      } else {
-        startIdleRotation();
-      }
+      printMedia.addEventListener?.("change", syncIdleRotation);
+      document.addEventListener("universe-perspective:depart", syncIdleRotation);
+      document.addEventListener("universe-perspective:settled", startIdleRotation);
+      if (!document.documentElement.dataset.universeMotion) startIdleRotation();
     } catch (error) {
+      const target = document.querySelector(":target");
+      const anchored = target && Math.abs(target.getBoundingClientRect().top - parseFloat(getComputedStyle(target).scrollMarginTop)) < 2;
+      treeScene?.resizeObserver?.disconnect();
+      treeScene = null;
+      root.classList.remove("stellar-spectrum--enhanced");
+      stageElement.hidden = true;
+      atlas.removeAttribute("aria-busy");
+      evidenceDetails.hidden = false;
+      if (anchored) target.scrollIntoView({ behavior: "instant" });
       statusElement.textContent = "[static profile available]";
       console.warn("Stellar spectrograph enhancement unavailable.", error);
     }

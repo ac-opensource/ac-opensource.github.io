@@ -9,7 +9,7 @@ const ROOT = path.join(__dirname, "..");
 const HOST = "127.0.0.1";
 const CANONICAL_KEY = "ac.blog.bookmarks.v1";
 const LEGACY_KEY = "ac_blog_bookmarks_v1";
-const FOCUS_EVIDENCE_ROOT = "/tmp/ac-logs-focus-evidence";
+const FOCUS_EVIDENCE_ROOT = process.env.LOGS_FOCUS_EVIDENCE_ROOT || "/tmp/ac-logs-focus-evidence";
 const MIME_TYPES = {
   ".avif": "image/avif",
   ".css": "text/css; charset=utf-8",
@@ -73,7 +73,7 @@ function focusedBlogFallback(posts) {
     buildBlogIndexFallback(fallbackPosts)
   );
   return withFallback.replace(
-    /(<script src="\/assets\/experiments\/universe-options\/logs\/spiral-galaxy-archive\.js[^"]*"><\/script>)/,
+    /(<script src="\/assets\/experiments\/universe-options\/logs\/spiral-galaxy-archive\.js[^"]*"[^>]*><\/script>)/,
     '<script>window.__prerenderedGalaxyEntries = [...document.querySelectorAll("#blog-feed .galaxy-list > article")];<\/script>\n$1'
   );
 }
@@ -196,8 +196,18 @@ async function verifyPrerenderHydrationIdentity(browser, baseUrl, posts) {
     reducedMotion: "reduce"
   });
   const page = await context.newPage();
-  await page.goto(`${baseUrl}/focused-blog/`, { waitUntil: "domcontentloaded" });
+  const manifests = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/blog/posts.json") manifests.push(request.url());
+  });
+  await page.goto(`${baseUrl}/focused-blog/#blog-feed`, { waitUntil: "load" });
   await page.waitForSelector('#galaxy-field[data-ready="true"]');
+  assert(!manifests.length, "A complete archive downloaded its metadata twice");
+  await page.waitForFunction(() => {
+    const gap = document.getElementById("blog-feed").getBoundingClientRect().top
+      - document.getElementById("site-topbar").getBoundingClientRect().bottom;
+    return gap >= 0 && gap <= 32;
+  });
 
   const hydrated = await page.evaluate(() => {
     const original = window.__prerenderedGalaxyEntries || [];
@@ -228,6 +238,118 @@ async function verifyPrerenderHydrationIdentity(browser, baseUrl, posts) {
   assert(JSON.stringify(saved) === JSON.stringify([firstSlug]),
     `Hydrated entry actions are not bound to Saved Reading state: ${JSON.stringify(saved)}.`);
   await context.close();
+}
+
+async function verifyArchiveRecovery(browser, baseUrl, posts) {
+  const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 390, height: 844 } });
+  const saved = posts.find(post => post.slug.includes("itvx")) || posts[0];
+  await page.addInitScript(({ key, slug }) => localStorage.setItem(key, JSON.stringify([slug])),
+    { key: CANONICAL_KEY, slug: saved.slug });
+  let requestedManifest = false;
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== baseUrl) return route.abort();
+    if (url.pathname === "/focused-blog/") {
+      const response = await route.fetch();
+      return route.fulfill({ response, body: (await response.text()).replace(/data-archive-count="\d+"/, "") });
+    }
+    if (url.pathname === "/blog/posts.json") {
+      requestedManifest = true;
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const query = new URLSearchParams({ category: saved.category, saved: "1", target: saved.slug });
+  await page.goto(baseUrl + "/focused-blog/?" + query);
+  await page.waitForSelector('#galaxy-field[data-ready="true"]');
+  const entries = page.locator("#blog-feed .galaxy-entry");
+  assert(requestedManifest, "An unversioned archive did not try to load the published manifest");
+  assert(await entries.count() === posts.length, "A missing manifest removed published entries");
+  assert(await entries.filter({ visible: true }).count() === 1, "Saved filter lost the selected article");
+  assert(await page.locator("#galaxy-focus-title").textContent() === saved.title, "Saved deep link lost its target");
+  assert(await page.locator("#galaxy-focus-summary").textContent() === saved.summary, "Missing fallback summary");
+  await page.keyboard.press("Escape");
+  assert(await page.locator(".galaxy-node:focus").getAttribute("data-slug") === saved.slug, "Lost target focus");
+  await page.keyboard.press("Enter");
+  assert(await page.locator("#galaxy-focus-link").evaluate(el => el === document.activeElement),
+    "Keyboard activation must take readers directly to the article link");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-saved-filter]").click();
+  await page.locator('button[data-category="all"]').click();
+  assert(await entries.filter({ visible: true }).count() === posts.length, "Clearing filters lost fallback entries");
+  const search = page.locator("#galaxy-search");
+  await search.fill("playback ITVX");
+  await search.press("Enter");
+  assert(await entries.filter({ visible: true }).count() === 1, "Archive search requires the exact word order");
+  assert(await entries.filter({ visible: true }).getAttribute("data-slug") === saved.slug, "Wrong case study matched");
+  await search.fill("no-matches-77377");
+  await search.press("Enter");
+  const reset = page.locator("[data-galaxy-no-matches] button");
+  await reset.waitFor();
+  await page.waitForFunction(() => {
+    const box = document.querySelector("[data-galaxy-no-matches] button").getBoundingClientRect();
+    return box.top >= document.querySelector("#site-topbar").getBoundingClientRect().bottom && box.bottom <= innerHeight;
+  }, null, { timeout: 3000 });
+  await reset.click();
+  assert(await entries.filter({ visible: true }).count() === posts.length, "Show all did not restore the archive");
+  assert(await search.inputValue() === "" && !new URL(page.url()).searchParams.has("q"), "Stale archive query");
+  await page.goBack();
+  assert(await search.inputValue() === "no-matches-77377", "Show all lost search history");
+  await page.close();
+}
+
+async function verifyReadingActions(browser, baseUrl, post) {
+  const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 375, height: 812 } });
+  await page.route("**/*", route => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort());
+  await page.addInitScript(() => {
+    window.actions = [];
+    Object.defineProperty(navigator, "share", { value: async ({ url }) => {
+      window.actions.push(["share", url]);
+      if (window.shareResult !== "success") throw new DOMException("Share unavailable", window.shareResult);
+    } });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async url => {
+      window.actions.push(["copy", url]);
+      if (window.blocked) throw new DOMException("Clipboard blocked", "NotAllowedError");
+    } } });
+    window.prompt = (_, url) => window.actions.push(["prompt", url]);
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (window.blocked) throw new DOMException("Storage full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  for (const archive of [false, true]) {
+    await page.goto(baseUrl + (archive ? "/focused-blog/" : "/fixture-article.html"));
+    const share = page.locator(archive ? `button[data-share-slug="${post.slug}"]` : "#share-post-button");
+    const bookmark = page.locator(archive ? `button[data-bookmark-slug="${post.slug}"]` : "#bookmark-post-button");
+    const url = `${baseUrl}/blog/${post.slug}.html`;
+    const tryShare = async (result, expected) => {
+      await page.evaluate(mode => { window.actions = []; window.shareResult = mode; }, result);
+      await share.click();
+      const actions = await page.evaluate(() => window.actions);
+      assert(JSON.stringify(actions) === JSON.stringify(expected.map(action => [action, url])),
+        `Unexpected share sequence after ${result}: ${JSON.stringify(actions)}`);
+    };
+    await tryShare("AbortError", ["share"]);
+    await tryShare("success", ["share"]);
+    await tryShare("NotSupportedError", ["share", "copy"]);
+    assert(/copied/i.test(await share.textContent()), "No successful copy confirmation");
+    await page.evaluate(() => { window.blocked = true; });
+    await tryShare("NotSupportedError", ["share", "copy", "prompt"]);
+    await bookmark.click();
+    assert(await bookmark.getAttribute("aria-pressed") === "false", "Failed write marked the entry saved");
+    assert(await page.locator("[data-bookmark-error]").isVisible(), "Storage failure was silent");
+    await page.evaluate(() => { window.blocked = false; });
+    await bookmark.click();
+    assert(await bookmark.getAttribute("aria-pressed") === "true", "Bookmark retry failed");
+    assert(await page.locator("[data-bookmark-error]").isHidden(), "Stale storage failure remained");
+    await page.evaluate(() => { window.blocked = true; });
+    await bookmark.click();
+    assert(await bookmark.getAttribute("aria-pressed") === "true", "Failed removal discarded a saved bookmark");
+    await page.evaluate(() => { window.blocked = false; });
+    await bookmark.click();
+  }
+  await page.close();
 }
 
 async function verifyArticleInteroperability(browser, baseUrl, post) {
@@ -341,7 +463,14 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
         const header = document.querySelector("#site-topbar").getBoundingClientRect();
         const field = document.querySelector("#galaxy-field").getBoundingClientRect();
         const focus = document.querySelector("#galaxy-focus").getBoundingClientRect();
+        const actionsVisible = ["#galaxy-release", "#galaxy-focus-link"].every(selector => {
+          const action = document.querySelector(selector);
+          const rect = action.getBoundingClientRect();
+          return rect.top >= focus.top && rect.bottom <= focus.bottom && rect.height >= 44
+            && action.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        });
         return {
+          actionsVisible,
           bottom: focus.bottom,
           fieldBottom: field.bottom,
           fieldTop: field.top,
@@ -371,7 +500,7 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
           path: path.join(FOCUS_EVIDENCE_ROOT, `logs-focus-${width}x${height}.png`)
         });
       }
-      if (!(focusGeometry.selected
+      if (!(focusGeometry.selected && focusGeometry.actionsVisible
         && focusGeometry.top >= focusGeometry.headerBottom + 7
         && focusGeometry.bottom <= focusGeometry.viewportHeight - 7
         && focusGeometry.top >= focusGeometry.fieldTop
@@ -404,6 +533,24 @@ async function verifyGalaxyPlacementRuntime(browser, baseUrl) {
     const behavior = await page.evaluate(() => window.__logsScrollIntoView.at(-1)?.behavior);
     assert(behavior === expectedBehavior,
       `Logs search lost its ${expectedBehavior} core journey at ${width}px: ${behavior}.`);
+    const empty = page.locator("[data-galaxy-no-matches]");
+    if (await empty.isVisible()) {
+      await page.waitForFunction(() => {
+        const header = document.querySelector("#site-topbar").getBoundingClientRect().bottom;
+        const input = document.querySelector("#galaxy-search").getBoundingClientRect();
+        const recovery = document.querySelector("[data-galaxy-no-matches]").getBoundingClientRect();
+        return input.top >= header && recovery.bottom < innerHeight;
+      });
+      await empty.locator("button").click();
+      await page.locator("#galaxy-search").fill("Android");
+      await page.locator("#galaxy-search").press("Enter");
+    }
+    assert(await page.locator(".galaxy-entry:visible").count() > 0, "Android search did not recover any entries");
+    await page.waitForFunction(() => {
+      const header = document.querySelector("#site-topbar").getBoundingClientRect().bottom;
+      const field = document.querySelector("#galaxy-field").getBoundingClientRect();
+      return field.top >= header && field.top < header + 24 && field.top + field.height / 2 < innerHeight;
+    });
   };
 
   const verifyBrowseHandoff = async (page, width) => {
@@ -687,6 +834,8 @@ async function main() {
 
   try {
     await verifyPrerenderHydrationIdentity(browser, baseUrl, posts);
+    await verifyArchiveRecovery(browser, baseUrl, posts);
+    await verifyReadingActions(browser, baseUrl, posts[0]);
     await verifyMigrationAndUrlState(browser, baseUrl, posts);
     await verifyArticleInteroperability(browser, baseUrl, posts[0]);
     await verifySavedFocusHandoff(browser, baseUrl, posts);

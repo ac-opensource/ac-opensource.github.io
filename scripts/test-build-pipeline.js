@@ -330,7 +330,7 @@ function main() {
       || !firstPostPage.includes('/assets/js/article-debrief.js?v=20261222-orbit1')
       || !firstPostPage.includes('/assets/css/universe-field-map.css?v=20261005-design1')
       || !firstPostPage.includes('/assets/css/universe-perspective-navigation.css?v=20261220-touch1')
-      || !firstPostPage.includes('/assets/js/universe-theme-transition.js?v=20261222-flight1')
+      || !firstPostPage.includes('/assets/js/universe-theme-transition.js?v=20261229-polish1')
       || !firstPostPage.includes('/assets/js/universe-solid-field.js?v=20261006-identity1')
       || !firstPostPage.includes('/assets/js/universe-field-map.js?v=20261004-sky1')) {
       throw new Error("Generated articles are missing their region and shared navigation assets.");
@@ -344,6 +344,12 @@ function main() {
     const articleSocialImages = new Set();
     for (const post of initial.posts) {
       const postPage = fs.readFileSync(path.join(outputRoot, "blog", `${post.slug}.html`), "utf8");
+      if (/<span>1 (?:sections|frames)<\/span>/.test(postPage)) {
+        throw new Error(`${post.slug}: Single items must use a singular label.`);
+      }
+      if (!postPage.includes(`data-article-slug="${post.slug}"`) || !postPage.includes("/assets/js/reading-actions.js")) {
+        throw new Error(`${post.slug}: Missing article sharing and saved reading controls.`);
+      }
       const blogPosting = jsonLdOfType(postPage, "BlogPosting", post.slug);
       if (blogPosting.author?.["@id"] !== PERSON_ID || blogPosting.publisher?.["@id"] !== PERSON_ID) {
         throw new Error(`${post.slug}: BlogPosting author and publisher must reference ${PERSON_ID}.`);
@@ -438,6 +444,13 @@ function main() {
     );
     if (!ocbcPage.includes('data-work-hero-layout="gallery"')) {
       throw new Error("The OCBC project note did not use the official app-screen gallery.");
+    }
+    if (!ocbcPage.includes('href="/work.html#project-ocbc">Return to portfolio</a>')) {
+      throw new Error("The OCBC case study must link back to its project.");
+    }
+    const owtoPage = fs.readFileSync(path.join(outputRoot, "blog", "case-study-owto-ride-hailing-platform.html"), "utf8");
+    if (!owtoPage.includes('href="/work.html#project-owto">Return to portfolio</a>')) {
+      throw new Error("The OWTO case study must link back to its archived project.");
     }
     if ((ocbcPage.match(/class="work-post-hero__screen"/g) || []).length !== 3) {
       throw new Error("The OCBC project note did not render all three official app screens.");

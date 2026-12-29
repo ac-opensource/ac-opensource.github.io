@@ -1,8 +1,7 @@
 (() => {
   "use strict";
 
-  const BOOKMARKS_KEY = "ac.blog.bookmarks.v1";
-  const LEGACY_BOOKMARKS_KEYS = Object.freeze(["ac_blog_bookmarks_v1"]);
+  const reading = window.ReadingActions;
 
   const elements = {
     canvas: document.getElementById("galaxy-sky"),
@@ -12,6 +11,7 @@
     empty: document.getElementById("galaxy-empty"),
     field: document.getElementById("galaxy-field"),
     focus: document.getElementById("galaxy-focus"),
+    focusBody: document.getElementById("galaxy-focus-body"),
     focusLink: document.getElementById("galaxy-focus-link"),
     focusMeta: document.getElementById("galaxy-focus-meta"),
     focusSummary: document.getElementById("galaxy-focus-summary"),
@@ -34,12 +34,14 @@
   // a curated "Start here" band sits above the archive. Experiments omit both.
   const caseStudyList = document.getElementById("galaxy-case-studies");
   const featuredBand = document.getElementById("galaxy-featured");
+  const noMatches = document.querySelector("[data-galaxy-no-matches]");
   const entryLists = [elements.list, caseStudyList].filter(Boolean);
   const entryHeadingTag = elements.list.closest("[data-galaxy-group]") ? "h4" : "h3";
 
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+  const printMedia = window.matchMedia("print");
   const touch = window.matchMedia("(pointer: coarse)");
-  const mobileLayout = window.matchMedia("(max-width: 760px)");
+  const mobileLayout = window.matchMedia("(max-width: 767px)");
   const categoryColors = Object.freeze({
     hobby: "#5887c9",
     reflection: "#7187b2",
@@ -61,7 +63,6 @@
   const observedEntryImages = new WeakSet();
   let bookmarks = new Set();
   let posts = [];
-  let lastSelectedNode = null;
   let choreographyTimer = 0;
   let focusFrame = 0;
   let focusTimer = 0;
@@ -94,7 +95,6 @@
     parallax: { x: 0, y: 0, targetX: 0, targetY: 0 },
     particles: [],
     remnantParticles: [],
-    startedAt: 0,
     stars: [],
     starSprites: [],
     nucleusSprite: null,
@@ -114,6 +114,7 @@
   const FORMATION_SECONDS = 5; // spinRate() in the shader assumes 5 s
 
   const normalize = (value) => String(value || "").trim().toLocaleLowerCase("en-US");
+  const searchable = value => normalize(value).normalize("NFD").replace(/\p{M}/gu, "");
   const articleUrl = (post) => `/blog/${encodeURIComponent(post.slug)}.html`;
   const displayCategory = (category) => category === "work" ? "portfolio" : String(category || "writing");
   const timestamp = (value) => Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
@@ -130,44 +131,36 @@
     });
   }
 
-  function loadBookmarks() {
-    const merged = new Set();
-    let shouldMigrate = false;
-    try {
-      [BOOKMARKS_KEY, ...LEGACY_BOOKMARKS_KEYS].forEach((key) => {
-        const raw = localStorage.getItem(key);
-        if (!raw) return;
-        if (key !== BOOKMARKS_KEY) shouldMigrate = true;
-        let value;
-        try {
-          value = JSON.parse(raw);
-        } catch (_error) {
-          return;
-        }
-        if (Array.isArray(value)) {
-          value
-            .map((slug) => String(slug || "").trim())
-            .filter(Boolean)
-            .forEach((slug) => merged.add(slug));
-        }
-      });
-      if (shouldMigrate) {
-        localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...merged].sort()));
-        LEGACY_BOOKMARKS_KEYS.forEach((key) => localStorage.removeItem(key));
-      }
-    } catch (_error) {
-      // Valid bookmark values collected before storage became unavailable remain usable.
-    }
-    return merged;
+  function rememberEntry(link) {
+    const entry = link.closest(".galaxy-entry");
+    if (!entry) return;
+    const fromEntry = {
+      slug: entry.dataset.slug,
+      link: [...entry.querySelectorAll("a")].indexOf(link),
+      top: link.getBoundingClientRect().top
+    };
+    history.replaceState({ ...history.state, fromEntry }, "");
   }
 
-  function saveBookmarks() {
-    try {
-      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify([...bookmarks].sort()));
-      LEGACY_BOOKMARKS_KEYS.forEach((key) => localStorage.removeItem(key));
-    } catch (_error) {
-      // Bookmark state remains available for this tab when storage is unavailable.
-    }
+  function restoreEntry(fromEntry) {
+    if (!fromEntry || performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+    const restore = () => {
+      const entry = entryElements.get(fromEntry.slug);
+      if (!entry || entry.hidden) return;
+      const link = entry.querySelectorAll("a")[fromEntry.link] || entry.querySelector("a");
+      if (!link || !link.getClientRects().length) return;
+      if (!document.activeElement?.matches("body, #blog-feed") && document.activeElement !== link) return;
+      cancelFocusFraming();
+      const bounds = link.getBoundingClientRect();
+      const header = document.getElementById("site-topbar")?.getBoundingClientRect().bottom || 0;
+      const top = Math.max(header + 8, Math.min(fromEntry.top, innerHeight - bounds.height - 8));
+      if (Math.abs(bounds.top - top) > 2) window.scrollBy({ top: bounds.top - top, behavior: "instant" });
+      link.focus({ preventScroll: true });
+    };
+    // WebKit can scroll to #blog-feed again after the first frame on Back.
+    const afterNavigation = () => requestAnimationFrame(() => requestAnimationFrame(restore));
+    if (document.readyState === "complete") afterNavigation();
+    else window.addEventListener("pageshow", afterNavigation, { once: true });
   }
 
   function text(tag, className, value) {
@@ -219,12 +212,10 @@
     }
   }
 
-  function matches(post) {
+  function matches(post, terms) {
     if (state.category !== "all" && post.category !== state.category) return false;
     if (state.savedOnly && !bookmarks.has(post.slug)) return false;
-    const needle = normalize(state.query);
-    if (!needle) return true;
-    return normalize([post.title, post.summary, post.category, ...(post.topics || [])].join(" ")).includes(needle);
+    return terms.every(term => post.searchText.includes(term));
   }
 
   function readUrlState() {
@@ -235,7 +226,7 @@
     return {
       category: availableCategories.has(category) ? category : "all",
       query: String(parameters.get("q") || "").slice(0, 160),
-      savedOnly: parameters.get("saved") === "1",
+      savedOnly: Boolean(reading) && parameters.get("saved") === "1",
       selected: posts.some((post) => post.slug === selected) ? selected : ""
     };
   }
@@ -251,6 +242,7 @@
     else url.searchParams.delete("saved");
     if (state.selected) url.searchParams.set("target", state.selected);
     else url.searchParams.delete("target");
+    if (url.href === location.href && history.state?.galaxy && !history.state.fromEntry) return;
     window.history[mode]({ galaxy: { ...state } }, "", url);
   }
 
@@ -872,6 +864,11 @@
 
   function beginFormation() {
     if (reducedMotion.matches || canvasState.merger.target || elements.hero.dataset.merger === "remnant") return;
+    if (canvasState.paused) {
+      elements.hero.dataset.galaxyFormation = "skipped";
+      scheduleLabelCollisions({ updateFocus: true });
+      return;
+    }
     canvasState.formationNodes = true;
     elements.hero.dataset.galaxyFormation = "forming";
     setFormation(0);
@@ -950,7 +947,7 @@
       });
       node.getAnimations().forEach((animation) => animation.cancel());
       node.style.visibility = "";
-      return { node, particle: closest, match: matches(post),
+      return { node, particle: closest, match: node.classList.contains("is-match"),
         targetX: parseFloat(node.style.getPropertyValue("--node-x")) / 100 * field.width,
         targetY: parseFloat(node.style.getPropertyValue("--node-y")) / 100 * field.height };
     });
@@ -971,7 +968,7 @@
     merger.target = target;
     merger.signature = signature;
     if (elements.replay) elements.replay.hidden = !target;
-    if (!target || reducedMotion.matches) {
+    if (!target || reducedMotion.matches || canvasState.paused) {
       merger.encounter = null;
       if (elements.motion) {
         elements.motion.disabled = reducedMotion.matches;
@@ -1256,6 +1253,7 @@
 
   function shouldAnimateGalaxy() {
     return canvasState.intersectsViewport && !document.hidden && !reducedMotion.matches && !canvasState.paused
+      && !printMedia.matches && !document.documentElement.dataset.universeMotion
       && !(canvasState.merger.encounter && canvasState.merger.progress >= 1);
   }
 
@@ -1275,6 +1273,7 @@
     if (reducedMotion.matches) {
       setMergerTarget(canvasState.merger.target);
       elements.hero.classList.remove("is-merging");
+      if (elements.field.dataset.labelLayoutState === "deferred") scheduleLabelCollisions({ updateFocus: true });
     }
     if (elements.motion) {
       elements.motion.disabled = reducedMotion.matches || Boolean(canvasState.merger.encounter && canvasState.merger.settled);
@@ -1286,13 +1285,6 @@
     elements.hero.dataset.galaxyActivity = active ? "running" : "paused";
     if (drawStaticFrame) drawGalaxyIfVisible();
     if (active) canvasState.animationFrame = window.requestAnimationFrame(animateGalaxy);
-  }
-
-  function startGalaxy() {
-    stopGalaxy();
-    canvasState.startedAt = performance.now();
-    resizeCanvas();
-    syncGalaxyActivity({ drawStaticFrame: false });
   }
 
   function observeGalaxyVisibility() {
@@ -1330,8 +1322,9 @@
     const rings = Math.max(1, Math.ceil(total / arms));
     const arm = index % arms;
     const ring = Math.floor(index / arms);
-    const progress = rings <= 1 ? 0.22 + index * 0.18 : (ring + 0.38) / (rings + 0.05);
-    const radius = Math.min(0.92, 0.22 + progress * 0.7);
+    const progress = (ring + 0.38) / (rings + 0.05);
+    const radius = rings === 1 ? 0.374 + index * 0.126
+      : Math.sqrt(0.22 ** 2 + progress * (0.92 ** 2 - 0.22 ** 2));
     const point = remnantPoint(
       radius,
       arm,
@@ -1423,10 +1416,11 @@
     return ["right", "below", "left", "above"][index % 4];
   }
 
-  function overlapArea(left, right, padding = 3) {
-    const overlapX = Math.min(left.right + padding, right.right + padding) - Math.max(left.left - padding, right.left - padding);
-    const overlapY = Math.min(left.bottom + padding, right.bottom + padding) - Math.max(left.top - padding, right.top - padding);
-    return overlapX > 0 && overlapY > 0 ? overlapX * overlapY : 0;
+  function overlapArea(left, right, padding = 3, dx = 0, dy = 0) {
+    const overlapX = Math.min(left.right + dx, right.right) - Math.max(left.left + dx, right.left) + 2 * padding;
+    if (overlapX <= 0) return 0;
+    const overlapY = Math.min(left.bottom + dy, right.bottom) - Math.max(left.top + dy, right.top) + 2 * padding;
+    return overlapY > 0 ? overlapX * overlapY : 0;
   }
 
   function coversMarker(rect, x, y, padding) {
@@ -1436,16 +1430,16 @@
 
   function resolveLabelCollisions() {
     if (elements.field.hidden) return;
-    if (elements.hero.dataset.galaxyFormation === "forming" && canvasState.formation < 0.9 && shouldAnimateGalaxy()) {
+    const phase = elements.hero.dataset.galaxyFormation;
+    const waiting = phase === "waiting" && !canvasState.merger.target;
+    if ((waiting || (phase === "forming" && canvasState.formation < 0.9)) && shouldAnimateGalaxy()) {
       elements.field.dataset.labelLayoutState = "deferred";
       return;
     }
     const startedAt = performance.now();
     elements.field.dataset.labelLayoutState = "running";
     const fieldRect = elements.field.getBoundingClientRect();
-    // The field extends behind the introduction at tablet and desktop sizes.
-    // Reserve the reading/search area as well as other labels when placing text.
-    const protectedRects = [elements.hero.querySelector(".galaxy-copy"), elements.tuner]
+    const protectedRects = [elements.hero.querySelector(".galaxy-copy"), elements.hero.querySelector(".galaxy-playback")]
       .filter(Boolean)
       .map((element) => element.getBoundingClientRect())
       .filter((rect) => rect.width > 0 && rect.height > 0);
@@ -1475,9 +1469,22 @@
         const next = orbiting ? nodePosition(index, posts.length, nextTime, nextApproach) : null;
         const nextX = next ? fieldRect.left + fieldRect.width * next.x / 100 : centerX;
         const nextY = next ? fieldRect.top + fieldRect.height * next.y / 100 : centerY;
-        return { node, centerX, centerY, nextX, nextY };
+        // A swipe can cross the full depth range before the next orbital layout.
+        const path = [];
+        if (mobileOrbit) {
+          for (const time of [canvasState.elapsed, canvasState.elapsed + LABEL_LAYOUT_SECONDS]) {
+            for (let step = 0; step <= 4; step++) {
+              const point = nodePosition(index, posts.length, time, MOBILE_APPROACH * step / 4);
+              path.push({
+                x: fieldRect.left + fieldRect.width * point.x / 100 - centerX,
+                y: fieldRect.top + fieldRect.height * point.y / 100 - centerY
+              });
+            }
+          }
+        }
+        return { node, centerX, centerY, nextX, nextY, path };
       });
-    const descriptors = markers.map(({ node, centerX, centerY, nextX, nextY }) => {
+    const descriptors = markers.map(({ node, centerX, centerY, nextX, nextY, path }) => {
       const label = node.querySelector(".galaxy-node__label");
       if (!label) return null;
       const labelRect = label.getBoundingClientRect();
@@ -1490,6 +1497,16 @@
       const previousX = mobileOrbit && parseFloat(label.style.getPropertyValue("--label-nudge-x"));
       const previousY = mobileOrbit && parseFloat(label.style.getPropertyValue("--label-nudge-y"));
       const alternatives = [current, "right", "left", "above", "below"].filter((side, index, values) => values.indexOf(side) === index);
+      const others = markers.filter(marker => marker.node !== node).map(marker => {
+        const points = [{ x: marker.centerX, y: marker.centerY, r: 8 }];
+        if (orbiting) points.push({ x: marker.nextX + centerX - nextX, y: marker.nextY + centerY - nextY, r: mobileOrbit ? 8 : 6 });
+        for (let i = 0; i < path.length; i++) {
+          points.push({ x: marker.centerX + marker.path[i].x - path[i].x, y: marker.centerY + marker.path[i].y - path[i].y, r: 5 });
+        }
+        const left = Math.min(...points.map(p => p.x - p.r));
+        const right = Math.max(...points.map(p => p.x + p.r));
+        return { left, right, points };
+      });
       const candidates = [];
       let nearby = 0;
 
@@ -1529,11 +1546,13 @@
             top: top + nextY - centerY, bottom: rect.bottom + nextY - centerY
           } : rect;
           if (mobileOrbit && (nextRect.left < fieldRect.left + 6 || nextRect.right > fieldRect.right - 6
-            || nextRect.top < fieldRect.top + 6 || nextRect.bottom > fieldRect.bottom - 6)) return;
-          if (markers.some((marker) => marker.node !== node && (
-            coversMarker(rect, marker.centerX, marker.centerY, 8)
-            || (orbiting && coversMarker(nextRect, marker.nextX, marker.nextY, mobileOrbit ? 8 : 6))
-          ))) return;
+            || nextRect.top < fieldRect.top + 6 || nextRect.bottom > fieldRect.bottom - 6
+            || protectedRects.some(area => overlapArea(nextRect, area, 4) > 0))) return;
+          if (others.some(marker => {
+            if (marker.left >= rect.right || marker.right <= rect.left) return false;
+            for (const point of marker.points) if (coversMarker(rect, point.x, point.y, point.r)) return true;
+            return false;
+          })) return;
           const sideCost = side === current ? 0 : 5;
           const detachment = Math.max(0, Math.abs(nudge) - labelLength / 2);
           const cost = sideCost + Math.abs(nudge) * 0.06 + gap * 0.45 + detachment * 0.4;
@@ -1543,6 +1562,7 @@
           candidates.push({
             cost: cost + change * 0.5,
             nextRect,
+            path,
             nudgeX,
             nudgeY,
             rect,
@@ -1563,8 +1583,16 @@
       .filter(Boolean)
       .sort((left, right) => left.nearby - right.nearby || right.minutes - left.minutes);
 
-    const candidateOverlap = (a, b) => overlapArea(a.rect, b.rect, mobileOrbit ? 4 : 2)
-      + (orbiting ? overlapArea(a.nextRect, b.nextRect, mobileOrbit ? 4 : 1) : 0);
+    const candidateOverlap = (a, b) => {
+      if (!mobileOrbit) return overlapArea(a.rect, b.rect, 2) + (orbiting ? overlapArea(a.nextRect, b.nextRect, 1) : 0);
+      let largest = 0;
+      for (let i = 0; i < a.path.length; i++) {
+        const dx = a.path[i].x - b.path[i].x;
+        const dy = a.path[i].y - b.path[i].y;
+        largest = Math.max(largest, overlapArea(a.rect, b.rect, 3, dx, dy));
+      }
+      return largest;
+    };
     let placements = [];
     let bestPeak = Infinity;
     const order = descriptors.filter((descriptor) => descriptor.candidates.length);
@@ -1632,6 +1660,23 @@
         moved = true;
       });
       if (!moved) break;
+    }
+
+    if (mobileOrbit) {
+      placements.forEach((entry, index) => {
+        if (!collisionScore(entry.candidate, index)) return;
+        for (const candidate of entry.candidates) {
+          const conflicts = placements.filter(other => other !== entry && candidateOverlap(candidate, other.candidate));
+          if (conflicts.length !== 1) continue;
+          const [neighbor] = conflicts;
+          const alternate = neighbor.candidates.find(option => !candidateOverlap(option, candidate)
+            && placements.every(other => other === entry || other === neighbor || !candidateOverlap(option, other.candidate)));
+          if (!alternate) continue;
+          entry.candidate = candidate;
+          neighbor.candidate = alternate;
+          return;
+        }
+      });
     }
 
     placements.forEach(({ candidate, label, node }) => {
@@ -1727,6 +1772,7 @@
     node.style.setProperty("--node-y", `${position.y.toFixed(3)}%`);
     node.setAttribute("aria-label", `${visibleLabel}. ${post.title}. ${post.date}, ${displayCategory(post.category)}, ${post.readingTime || "reading time unavailable"}.`);
     node.setAttribute("aria-pressed", "false");
+    node.setAttribute("aria-controls", "galaxy-focus");
     node.title = post.title;
     node.append(text("span", "galaxy-node__label", visibleLabel));
     nodeElements.set(post.slug, node);
@@ -1738,14 +1784,17 @@
     actions.className = "galaxy-entry__actions";
     const read = text("a", "", "Read entry");
     read.href = articleUrl(post);
+    actions.append(read);
+    if (!reading) return actions;
     const share = text("button", "", "Share");
     share.type = "button";
+    share.setAttribute("aria-live", "polite");
     share.dataset.shareSlug = post.slug;
     const bookmark = text("button", "", bookmarks.has(post.slug) ? "Bookmarked" : "Bookmark");
     bookmark.type = "button";
     bookmark.dataset.bookmarkSlug = post.slug;
     bookmark.setAttribute("aria-pressed", String(bookmarks.has(post.slug)));
-    actions.append(read, share, bookmark);
+    actions.append(share, bookmark);
     return actions;
   }
 
@@ -1871,7 +1920,8 @@
       button.type = "button";
       button.dataset.category = category;
       button.style.setProperty("--node-color", categoryColors[category] || categoryColors.technical);
-      button.textContent = `${category === "all" ? "all writing" : displayCategory(category)} ${count}`;
+      button.append(category === "all" ? "all writing" : displayCategory(category), " ",
+        text("span", "galaxy-category-count", count));
       button.setAttribute("aria-pressed", String(category === state.category));
       elements.categories.append(button);
     };
@@ -1880,10 +1930,13 @@
 
     const savedButton = document.createElement("button");
     savedButton.type = "button";
+    savedButton.hidden = !reading;
     savedButton.dataset.savedFilter = "";
     savedButton.style.setProperty("--node-color", categoryColors.technical);
+    const savedLabel = text("span", "galaxy-saved-filter__label", "saved");
+    savedLabel.append(text("span", "", " reading"));
     savedButton.append(
-      text("span", "galaxy-saved-filter__label", "saved reading"),
+      savedLabel,
       text("span", "galaxy-saved-filter__count", "0")
     );
     elements.categories.append(savedButton);
@@ -1909,6 +1962,7 @@
   function updateSavedFilter() {
     const savedCount = posts.filter((post) => bookmarks.has(post.slug)).length;
     const noun = savedCount === 1 ? "entry" : "entries";
+    elements.tuner.toggleAttribute("data-empty-saved", state.savedOnly && !savedCount);
     elements.savedFilter?.setAttribute("aria-pressed", String(state.savedOnly));
     elements.savedFilter?.removeAttribute("aria-label");
     const visibleCount = elements.savedFilter?.querySelector(".galaxy-saved-filter__count");
@@ -1919,10 +1973,15 @@
   function positionFocus() {
     const node = state.selected ? nodeElements.get(state.selected) : null;
     if (!node || elements.focus.hidden) return;
+    const headerBottom = document.querySelector("#site-topbar")?.getBoundingClientRect().bottom || 0;
+    elements.focus.style.setProperty("--focus-height", Math.floor(innerHeight - headerBottom - 16) + "px");
     const fieldRect = elements.field.getBoundingClientRect();
     const nodeRect = node.getBoundingClientRect();
     const popupWidth = elements.focus.offsetWidth;
     const popupHeight = elements.focus.offsetHeight;
+    const body = elements.focusBody;
+    const scrollable = body.scrollHeight > body.clientHeight;
+    if (scrollable !== (body.tabIndex === 0)) body.tabIndex = scrollable ? 0 : -1;
     const gap = 18;
     const margin = 10;
     const anchorX = nodeRect.left - fieldRect.left + nodeRect.width / 2;
@@ -1949,15 +2008,12 @@
       left = anchorX - popupWidth / 2;
       top = nodeTop - gap - popupHeight;
     }
-    const headerBottom = document.querySelector("#site-topbar")?.getBoundingClientRect().bottom || 0;
     const safeViewportTop = headerBottom + 8;
-    const minimumTop = Math.max(margin, safeViewportTop - fieldRect.top);
-    const maximumTop = Math.min(
-      fieldRect.height - popupHeight - margin,
-      window.innerHeight - fieldRect.top - popupHeight - 8
-    );
+    const lastTop = fieldRect.height - popupHeight - margin;
+    const minimumTop = Math.max(margin, Math.min(lastTop, safeViewportTop - fieldRect.top));
+    const maximumTop = Math.min(lastTop, window.innerHeight - fieldRect.top - popupHeight - 8);
     left = Math.max(margin, Math.min(fieldRect.width - popupWidth - margin, left));
-    top = Math.max(minimumTop, Math.min(Math.max(minimumTop, maximumTop), top));
+    top = Math.max(minimumTop, Math.min(maximumTop, top));
     elements.focus.style.setProperty("--focus-left", `${left}px`);
     elements.focus.style.setProperty("--focus-top", `${top}px`);
     elements.focus.dataset.placement = placement;
@@ -2048,22 +2104,28 @@
     elements.focusSummary.textContent = post.summary || "";
     elements.focusTopics.textContent = (post.topics || []).join(" · ");
     elements.focusTopics.hidden = !(post.topics || []).length;
-    elements.focusLink.href = articleUrl(post);
+    const url = articleUrl(post);
+    const changed = elements.focus.hidden || elements.focusLink.getAttribute("href") !== url;
+    elements.focusLink.href = url;
     elements.focus.hidden = false;
+    if (changed) elements.focusBody.scrollTop = 0;
     drawGalaxyIfVisible();
     positionFocus();
     scheduleFocusFraming();
   }
 
-  function render() {
-    const visible = posts.filter(matches);
-    const visibleSlugs = new Set(visible.map((post) => post.slug));
-    const activeEntry = document.activeElement instanceof Element
-      ? document.activeElement.closest(".galaxy-entry")
-      : null;
-    const activeSlug = String(activeEntry?.dataset.slug || "");
+  function render(bookmarkSlug) {
+    window.clearTimeout(searchTimer);
+    searchTimer = 0;
+    const query = searchable(state.query);
+    const terms = query.match(/[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)*(?:\+\+|#)?/gu) || (query ? [query] : []);
+    const visible = posts.filter(post => matches(post, terms));
+    const visibleSlugs = new Map(visible.map((post, index) => [post.slug, index]));
+    const activeSlug = bookmarkSlug || document.activeElement?.closest(".galaxy-entry")?.dataset.slug;
     // Entries read top to bottom across the writing and case-study lists.
-    const listOrder = entryLists.flatMap((list) => [...list.querySelectorAll(":scope > article")].map((entry) => entry.dataset.slug));
+    const listOrder = state.savedOnly && activeSlug
+      ? entryLists.flatMap((list) => [...list.querySelectorAll(":scope > article")].map((entry) => entry.dataset.slug))
+      : [];
     const previouslyVisibleSlugs = listOrder.filter((slug) => !entryElements.get(slug)?.hidden);
     const activeVisibleIndex = previouslyVisibleSlugs.indexOf(activeSlug);
     const needsSavedFocusHandoff = state.savedOnly
@@ -2073,7 +2135,7 @@
       state.selected = "";
       writeUrl("replaceState");
     }
-    const filtered = state.category !== "all" || state.savedOnly || Boolean(normalize(state.query));
+    const filtered = state.category !== "all" || state.savedOnly || Boolean(query);
     // A search or filter owns the galaxy: land any formation at once.
     if (filtered) completeFormation();
     const wasFiltered = elements.hero.dataset.merger === "remnant";
@@ -2086,14 +2148,16 @@
       elements.hero.classList.add("is-node-choreography");
     }
     let longestChoreography = 0;
+    let firstMatchY = visible.length ? 100 : 50;
     posts.forEach((post, index) => {
       const node = nodeElements.get(post.slug);
-      const matchIndex = visible.findIndex((candidate) => candidate.slug === post.slug);
+      const matchIndex = visibleSlugs.get(post.slug) ?? -1;
       const position = filtered
         ? (matchIndex >= 0 ? remnantNodePosition(matchIndex, visible.length) : ejectedNodePosition(index, posts.length))
         : nodePosition(index, posts.length);
       const slug = post.slug;
       const isVisible = visibleSlugs.has(slug);
+      if (filtered && isVisible) firstMatchY = Math.min(firstMatchY, position.y);
       node.style.translate = "";
       node.style.opacity = "";
       node.style.visibility = filtered && !isVisible && reducedMotion.matches ? "hidden" : "";
@@ -2106,6 +2170,7 @@
       node.classList.toggle("is-muted", !isVisible);
       node.classList.toggle("is-ejected", filtered && !isVisible);
       node.classList.toggle("is-match", filtered && isVisible);
+      node.inert = !isVisible;
       node.tabIndex = isVisible ? 0 : -1;
       if (canChoreograph) {
         longestChoreography = Math.max(longestChoreography, animateNodePath(
@@ -2139,11 +2204,21 @@
       ? (posts.some((post) => bookmarks.has(post.slug)) ? "No saved reading matches these filters." : "No saved reading yet. Bookmark an entry to add it to this constellation.")
       : "No writing matches that subject yet.";
     elements.empty.hidden = visible.length !== 0;
-    savedFocusTarget?.focus({ preventScroll: true });
-    revealActiveCategory();
+    if (noMatches) {
+      noMatches.hidden = elements.empty.hidden;
+      if (!noMatches.hidden) {
+        noMatches.querySelector("p").textContent = state.savedOnly
+          ? elements.empty.textContent : "No matches. Try fewer words or clear the filters.";
+      }
+    }
+    if (savedFocusTarget) {
+      savedFocusTarget.focus({ preventScroll: true });
+      savedFocusTarget.scrollIntoView({ block: savedFocusTarget === elements.savedFilter ? "center" : "nearest", behavior: "instant" });
+    }
+    if (elements.categories.dataset.railState !== "fit") revealActiveCategory();
+    elements.playback?.style.setProperty("--first-match-y", (firstMatchY / 100).toFixed(5));
     elements.hero.dataset.merger = filtered ? "remnant" : "archive";
     setMergerTarget(filtered ? 1 : 0);
-    if (reducedMotion.matches) drawGalaxyIfVisible();
     renderFocus();
     window.clearTimeout(choreographyTimer);
     if (canChoreograph) {
@@ -2160,65 +2235,54 @@
     hasRendered = true;
   }
 
-  function selectPost(slug, { push = true } = {}) {
+  function selectPost(slug, { focus = false } = {}) {
     if (!posts.some((post) => post.slug === slug)) return;
     if (state.selected === slug) {
-      releasePost({ push });
+      releasePost();
       return;
     }
     state.selected = slug;
-    lastSelectedNode = nodeElements.get(slug) || null;
-    writeUrl(push ? "pushState" : "replaceState");
+    writeUrl("pushState");
     renderFocus();
+    if (focus) elements.focusLink.focus({ preventScroll: true });
   }
 
-  function releasePost({ push = true, restoreFocus = false } = {}) {
+  function releasePost({ restoreFocus = false } = {}) {
     if (!state.selected) return;
+    const selectedNode = nodeElements.get(state.selected);
     state.selected = "";
-    writeUrl(push ? "pushState" : "replaceState");
+    writeUrl("pushState");
     renderFocus();
-    if (restoreFocus) lastSelectedNode?.focus({ preventScroll: true });
+    if (restoreFocus) selectedNode?.focus({ preventScroll: true });
   }
 
-  async function sharePost(slug, button) {
-    const post = posts.find((candidate) => candidate.slug === slug);
-    if (!post) return;
-    const url = new URL(articleUrl(post), window.location.origin).href;
-    const original = button.textContent;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: post.title, url });
-        button.textContent = "Shared";
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        button.textContent = "Link copied";
-      } else {
-        throw new Error("Sharing is unavailable");
-      }
-    } catch (error) {
-      if (error?.name === "AbortError") return;
-      button.textContent = "Copy unavailable";
-    }
-    window.setTimeout(() => { button.textContent = original; }, 1800);
-  }
-
-  function toggleBookmark(slug) {
-    if (!posts.some((post) => post.slug === slug)) return;
-    if (bookmarks.has(slug)) bookmarks.delete(slug);
-    else bookmarks.add(slug);
-    saveBookmarks();
+  function showBookmarks(saved, bookmarkSlug) {
+    bookmarks = saved;
+    if (!hasRendered) return;
     updateBookmarkControls();
-    updateSavedFilter();
-    if (state.savedOnly) render();
+    if (state.savedOnly) render(bookmarkSlug);
+    else updateSavedFilter();
+  }
+
+  function revealGalaxy(target) {
+    const shortViewport = target === elements.field && innerHeight < target.offsetHeight;
+    if (shortViewport && elements.replay?.offsetHeight) target = elements.playback;
+    const center = target === elements.core || (shortViewport && target === elements.field);
+    target.scrollIntoView({
+      behavior: reducedMotion.matches ? "auto" : "smooth",
+      block: center ? "center" : "start"
+    });
   }
 
   function bindEvents() {
     elements.motion = document.getElementById("galaxy-motion");
     elements.replay = document.getElementById("galaxy-replay");
     elements.phase = document.getElementById("galaxy-phase");
-    document.querySelector(".galaxy-playback")?.removeAttribute("hidden");
+    elements.playback = document.querySelector(".galaxy-playback");
+    elements.playback?.removeAttribute("hidden");
     elements.motion?.addEventListener("click", () => {
       canvasState.paused = !canvasState.paused;
+      if (!canvasState.paused && canvasState.merger.target && !canvasState.merger.encounter) setMergerTarget(1);
       syncGalaxyActivity();
       if (!canvasState.merger.target) scheduleLabelCollisions();
     });
@@ -2226,7 +2290,7 @@
       canvasState.paused = false;
       setMergerTarget(1, { replay: true });
       syncGalaxyActivity();
-      elements.core.scrollIntoView({ behavior: "smooth", block: "center" });
+      revealGalaxy(mobileLayout.matches ? elements.field : elements.core);
     });
     elements.hero.addEventListener("pointermove", (event) => {
       if (reducedMotion.matches || event.pointerType === "touch") return;
@@ -2238,11 +2302,20 @@
       canvasState.parallax.targetX = 0;
       canvasState.parallax.targetY = 0;
     }, { passive: true });
-    elements.search.addEventListener("input", () => {
-      state.query = elements.search.value.slice(0, 160);
-      writeUrl();
+    const scheduleSearch = event => {
       window.clearTimeout(searchTimer);
-      searchTimer = window.setTimeout(render, reducedMotion.matches ? 0 : (mobileLayout.matches ? 120 : 260));
+      searchTimer = 0;
+      if (event.isComposing) return;
+      state.query = elements.search.value.slice(0, 160);
+      searchTimer = window.setTimeout(() => {
+        writeUrl();
+        render();
+      }, reducedMotion.matches ? 40 : mobileLayout.matches ? 120 : 260);
+    };
+    elements.search.addEventListener("input", scheduleSearch);
+    elements.search.addEventListener("compositionend", scheduleSearch);
+    elements.search.addEventListener("change", () => {
+      if (searchTimer) writeUrl();
     });
     elements.tuner.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -2251,13 +2324,9 @@
       writeUrl();
       render();
       if (!mobileLayout.matches) return;
-      elements.search.blur();
-      window.setTimeout(() => {
-        elements.core.scrollIntoView({
-          behavior: reducedMotion.matches ? "auto" : "smooth",
-          block: "center"
-        });
-      }, reducedMotion.matches ? 0 : 40);
+      const target = elements.empty.hidden ? elements.field : elements.tuner;
+      if (target === elements.field) elements.search.blur();
+      window.setTimeout(() => revealGalaxy(target), reducedMotion.matches ? 0 : 40);
     });
     elements.tuner.addEventListener("reset", () => window.setTimeout(() => {
       window.clearTimeout(searchTimer);
@@ -2266,35 +2335,49 @@
       render();
       elements.search.focus();
     }));
-    elements.categories.addEventListener("click", (event) => {
-      const savedFilter = event.target.closest("button[data-saved-filter]");
-      if (savedFilter) {
-        state.savedOnly = !state.savedOnly;
-        writeUrl("pushState");
-        render();
-        return;
-      }
-      const button = event.target.closest("button[data-category]");
-      if (!button || button.dataset.category === state.category) return;
-      state.category = button.dataset.category;
+    noMatches?.querySelector("button").addEventListener("click", () => {
+      elements.search.value = "";
+      Object.assign(state, { query: "", category: "all", savedOnly: false, selected: "" });
       writeUrl("pushState");
       render();
+      elements.search.focus();
+    });
+    elements.categories.addEventListener("click", (event) => {
+      if (event.target.closest("button[data-saved-filter]")) {
+        state.savedOnly = !state.savedOnly;
+      } else {
+        const button = event.target.closest("button[data-category]");
+        if (!button || button.dataset.category === state.category) return;
+        state.category = button.dataset.category;
+      }
+      writeUrl("pushState");
+      render();
+      if (noMatches && !noMatches.hidden) noMatches.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
     elements.categories.addEventListener("scroll", syncCategoryRailAffordance, { passive: true });
     entryLists.forEach((list) => list.addEventListener("click", (event) => {
+      const link = event.target.closest("a[href]");
+      if (link && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+        rememberEntry(link);
+        return;
+      }
       const share = event.target.closest("button[data-share-slug]");
       if (share) {
-        sharePost(share.dataset.shareSlug, share);
+        const post = posts.find(candidate => candidate.slug === share.dataset.shareSlug);
+        if (post) reading.share(post, share);
         return;
       }
       const bookmark = event.target.closest("button[data-bookmark-slug]");
-      if (bookmark) toggleBookmark(bookmark.dataset.bookmarkSlug);
+      if (bookmark) {
+        const saved = reading.toggle(bookmark.dataset.bookmarkSlug, bookmark);
+        if (saved) showBookmarks(saved, bookmark.dataset.bookmarkSlug);
+      }
     }));
     elements.nodes.addEventListener("click", (event) => {
       const node = event.target.closest("button[data-slug]");
       if (!node) return;
       event.stopPropagation();
-      selectPost(node.dataset.slug);
+      selectPost(node.dataset.slug, { focus: event.detail === 0 });
     });
     elements.nodes.addEventListener("keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
@@ -2330,6 +2413,10 @@
       syncCategoryRailAffordance();
     }, { passive: true });
     document.addEventListener("visibilitychange", syncGalaxyActivity);
+    const syncBackground = () => syncGalaxyActivity({ drawStaticFrame: false });
+    printMedia.addEventListener?.("change", syncBackground);
+    document.addEventListener("universe-perspective:depart", syncBackground);
+    document.addEventListener("universe-perspective:settled", syncBackground);
     window.addEventListener("popstate", () => {
       const next = readUrlState();
       state.category = next.category;
@@ -2339,26 +2426,47 @@
       elements.search.value = state.query;
       render();
     });
-    window.addEventListener("storage", (event) => {
-      if (event.key !== BOOKMARKS_KEY && !LEGACY_BOOKMARKS_KEYS.includes(event.key)) return;
-      bookmarks = loadBookmarks();
-      updateBookmarkControls();
-      render();
-    });
     reducedMotion.addEventListener?.("change", syncMotionPreference);
     // Page choreography (logs-motion.js) asks for a formation replay on arrival.
     elements.hero.addEventListener("galaxy:form", beginFormation);
   }
 
+  function publishedEntries() {
+    return entryLists.flatMap(list => Array.from(list.querySelectorAll(":scope > .galaxy-entry"), entry => ({
+      slug: entry.dataset.slug,
+      category: entry.dataset.postCategory,
+      title: entry.querySelector(".galaxy-entry__body :is(h3, h4) a")?.textContent.trim(),
+      summary: entry.querySelector(".galaxy-entry__summary")?.textContent.trim(),
+      date: entry.querySelector("time")?.dateTime,
+      readingTime: entry.querySelector(".galaxy-entry__meta span")?.textContent.trim(),
+      topics: Array.from(entry.querySelectorAll(".galaxy-entry__topics li"), topic => topic.textContent.trim())
+    })));
+  }
+
+  function showArchiveError() {
+    if (entryLists.some(list => list.querySelector(".galaxy-entry"))) return;
+    elements.empty.textContent = "The archive could not be loaded. Reload this page to try again.";
+    elements.empty.hidden = false;
+  }
+
   async function loadPosts() {
+    const entries = publishedEntries();
+    const expected = Number(document.getElementById("blog-feed")?.dataset.archiveCount);
+    if (entries.length && entries.length === expected && entries.every(post => post.slug && post.title && post.category)
+      && new Set(entries.map(post => post.slug)).size === expected) return entries;
     try {
-      const response = await fetch("/blog/posts.json", { headers: { Accept: "application/json" }, cache: "default" });
+      const response = await fetch("/blog/posts.json", {
+        headers: { Accept: "application/json" }, signal: AbortSignal.timeout?.(8000)
+      });
       if (!response.ok) throw new Error(`Archive manifest returned ${response.status}`);
       const payload = await response.json();
-      if (!Array.isArray(payload) || !payload.length) throw new Error("Archive manifest is empty");
+      if (!Array.isArray(payload) || !payload.length || payload.some(post => !post?.slug?.trim() || !post.title?.trim())) {
+        throw new Error("Invalid archive manifest");
+      }
       return payload;
     } catch (error) {
-      console.warn("Using the embedded archive snapshot", error);
+      console.warn("Using the published archive on this page", error);
+      if (entries.length) return entries;
       return Array.isArray(window.AC_LOG_POSTS) ? window.AC_LOG_POSTS : [];
     }
   }
@@ -2376,12 +2484,13 @@
       .sort((left, right) => timestamp(right.date) - timestamp(left.date) || left.slug.localeCompare(right.slug));
 
     if (!posts.length) {
-      elements.list.innerHTML = '<p class="galaxy-empty">The archive could not be loaded here. <a href="/blog/">Open the current Logs page.</a></p>';
+      showArchiveError();
       return;
     }
 
-    bookmarks = loadBookmarks();
+    reading?.watch(showBookmarks);
     posts.forEach((post, index) => {
+      post.searchText = searchable([post.title, post.summary, post.category, displayCategory(post.category), ...post.topics].join(" "));
       createNode(post, index);
     });
     syncEntries();
@@ -2401,18 +2510,20 @@
     state.savedOnly = initial.savedOnly;
     state.selected = initial.selected;
     elements.search.value = state.query;
+    restoreEntry(history.state?.fromEntry);
     writeUrl();
     bindBrowseHandoff();
     bindEvents();
+    observeGalaxyVisibility();
     resizeCanvas();
     render();
-    observeGalaxyVisibility();
-    startGalaxy();
+    syncGalaxyActivity({ drawStaticFrame: false });
+    const resizeIfNeeded = () => {
+      if (elements.hero.offsetHeight !== canvasState.height || elements.hero.offsetWidth !== canvasState.width) resizeCanvas();
+    };
     if ("ResizeObserver" in window) {
-      new ResizeObserver(() => {
-        if (elements.hero.offsetHeight !== canvasState.height || elements.hero.offsetWidth !== canvasState.width) resizeCanvas();
-      }).observe(elements.hero);
-    }
+      new ResizeObserver(resizeIfNeeded).observe(elements.hero);
+    } else resizeIfNeeded();
     requestAnimationFrame(syncCategoryRailAffordance);
     document.fonts?.ready.then(() => scheduleLabelCollisions({ updateFocus: true }));
   }
@@ -2435,6 +2546,6 @@
 
   init().catch((error) => {
     console.error("Spiral galaxy archive unavailable", error);
-    elements.list.innerHTML = '<p class="galaxy-empty">The archive could not be loaded here. <a href="/blog/">Open the current Logs page.</a></p>';
+    showArchiveError();
   });
 })();

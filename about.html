@@ -67,11 +67,11 @@
 <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;family=Manrope:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
 <link href="/assets/css/universe-field-map.css?v=20261005-design1" rel="stylesheet"/>
-<link href="/assets/css/about-spectrograph.css?v=20261005-design1" rel="stylesheet"/>
+<link href="/assets/css/about-spectrograph.css?v=20261229-polish1" rel="stylesheet"/>
 <link href="/assets/css/universe-perspective-navigation.css?v=20261220-touch1" rel="stylesheet" data-universe-perspective-styles/>
 <script src="/assets/js/about-butterfly-field.js?v=20261212-navigation1" defer></script>
 <script src="/assets/js/universe-solid-field.js?v=20261006-identity1" defer></script>
-<script src="/assets/js/universe-theme-transition.js?v=20261222-flight1"></script>
+<script src="/assets/js/universe-theme-transition.js?v=20261229-polish1"></script>
 <script id="tailwind-config">
         tailwind.config = {
             darkMode: "class",
@@ -219,9 +219,9 @@
         <button class="about-theme-toggle" type="button" data-about-theme-toggle aria-pressed="false" aria-label="Use light theme" title="Toggle light and dark theme"><span class="stellar-tree__control-icon" aria-hidden="true"><svg class="about-theme-toggle__sun" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="3.25"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.45 1.45M17.25 17.25l1.45 1.45M18.7 5.3l-1.45 1.45M6.75 17.25L5.3 18.7"/></svg><svg class="about-theme-toggle__moon" viewBox="0 0 24 24" focusable="false"><path d="M19.2 15.2A8.1 8.1 0 0 1 8.8 4.8 8.2 8.2 0 1 0 19.2 15.2Z"/></svg></span><span class="sr-only">Toggle light and dark theme</span></button>
       </div>
     </div>
-    <p class="stellar-tree__guide" id="stellar-tree-guide" data-tree-guide aria-live="polite">Drag to explore · Select a star or branch</p>
+    <p class="stellar-tree__guide" id="stellar-tree-guide" data-tree-guide aria-live="polite">Drag to explore · Select a label or star</p>
     <div class="stellar-spectrum__bands" data-stellar-bands role="group" aria-label="Branched profile signal cloud"></div>
-    <div class="stellar-spectrum__readout" data-stellar-readout role="dialog" aria-modal="false" aria-live="polite" aria-label="Selected profile evidence" hidden>
+    <div class="stellar-spectrum__readout" data-stellar-readout data-search-exclude role="dialog" aria-modal="false" aria-live="polite" aria-label="Selected profile evidence" hidden>
       <p class="stellar-spectrum__readout-kicker">[READOUT]</p>
       <h3>Select a branch or signal.</h3>
       <p>Choose one of the eight branches or its equal signal points to inspect exact evidence.</p>
@@ -230,7 +230,7 @@
   <div class="stellar-spectrum__fallback">
     <p class="stellar-spectrum__fallback-note">My engineering practice spans native products, shared systems, architecture, reliability, delivery, and agent-first work; my personal life stays rooted in family, exploration, observation, reflection, and building.</p>
     <div class="stellar-spectrum__fallback-datasets">
-    <section class="stellar-spectrum__fallback-panel" id="about-profile-engineering">
+    <section class="stellar-spectrum__fallback-panel" id="about-profile-engineering" data-search-exclude>
       <h3>Engineering profile</h3>
       <div class="stellar-spectrum__fallback-grid">
         <div class="stellar-spectrum__fallback-group"><strong>Surfaces</strong><ul><li>Android</li><li>iOS</li><li>Backend APIs</li><li>Shared native core</li></ul></div>
@@ -239,7 +239,7 @@
         <div class="stellar-spectrum__fallback-group"><strong>Delivery</strong><ul><li>Technical leadership</li><li>Cross-functional delivery</li><li>Agent-first engineering</li><li>Agent memory / orchestration</li></ul></div>
       </div>
     </section>
-    <section class="stellar-spectrum__fallback-panel" id="about-profile-interests">
+    <section class="stellar-spectrum__fallback-panel" id="about-profile-interests" data-search-exclude>
       <h3>Interests</h3>
       <div class="stellar-spectrum__fallback-grid">
         <div class="stellar-spectrum__fallback-group"><strong>Place</strong><ul><li>Travel</li><li>Outdoors</li><li>Family time</li></ul></div>
@@ -304,7 +304,7 @@
 <div class="about-region__heading">
 <div>
 <p class="about-region__kicker">[CALIBRATION · NOT PROFICIENCY]</p>
-<h2>Assessment Signals</h2>
+<h2 id="assessment-title">Assessment Signals</h2>
 </div>
 <p>[Emergenetics + Harrison Snapshot]</p>
 </div>
@@ -411,12 +411,12 @@
 <div class="stellar-light-cone__layout flex flex-col md:flex-row gap-16">
 <header class="stellar-light-cone__heading md:w-1/3 md:sticky md:top-32 self-start">
 <p class="about-region__kicker">[PAST LIGHT CONE · 2014 → PRESENT]</p>
-<h2>Career Trajectory</h2>
+<h2 id="career-title">Career Trajectory</h2>
 <p class="mt-4 text-base text-secondary font-body max-w-xs leading-relaxed">A resume-based timeline of platform ownership, architecture leadership, and shipped product impact.</p>
 </header>
 <div class="stellar-light-cone__roles md:w-2/3 space-y-0">
 <!-- Item 1 -->
-<article class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="rust-core" data-stellar-nodes="android ios backend-apis shared-native kotlin rust-uniffi architecture reliability release compose testing-qa leadership cross-functional ai-engineering agent-memory">
+<article id="experience-bitcoin" class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="rust-core" data-stellar-nodes="android ios backend-apis shared-native kotlin rust-uniffi architecture reliability release compose testing-qa leadership cross-functional ai-engineering agent-memory">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-tertiary"></div>
 <div class="font-label text-xs text-tertiary mb-2 uppercase font-bold tracking-widest bracket-label">JUN 2024 — PRESENT</div>
 <h3 class="text-2xl font-headline font-bold mb-3">AI-Native Software Engineer — Bitcoin.com</h3>
@@ -428,7 +428,7 @@
 </ul>
 </article>
 <!-- Item 2 -->
-<article class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-nodes="android kotlin java architecture reliability release testing-qa cross-functional">
+<article id="experience-candyspace" class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-nodes="android kotlin java architecture reliability release testing-qa cross-functional">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-outline-variant"></div>
 <div class="font-label text-xs text-outline mb-2 uppercase tracking-widest bracket-label">JUN 2023 — JUN 2024</div>
 <h3 class="text-2xl font-headline font-bold mb-3">Senior Mobile Developer — Candyspace</h3>
@@ -440,7 +440,7 @@
 </ul>
 </article>
 <!-- Item 3 -->
-<article class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="ocbc" data-stellar-nodes="android kotlin architecture reliability release testing-qa privacy-security cross-functional">
+<article id="experience-red-airship" class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="ocbc" data-stellar-nodes="android kotlin architecture reliability release testing-qa privacy-security cross-functional">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-outline-variant"></div>
 <div class="font-label text-xs text-outline mb-2 uppercase tracking-widest bracket-label">JUN 2021 — JUN 2023</div>
 <h3 class="text-2xl font-headline font-bold mb-3">Senior Android Developer — Red Airship</h3>
@@ -455,7 +455,7 @@
 </ul>
 </article>
 <!-- Item 4 -->
-<article class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="mystc" data-stellar-nodes="android kotlin architecture reliability release testing-qa async-reactive leadership cross-functional">
+<article id="experience-innovation-team" class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="mystc" data-stellar-nodes="android kotlin architecture reliability release testing-qa async-reactive leadership cross-functional">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-outline-variant"></div>
 <div class="font-label text-xs text-outline mb-2 uppercase tracking-widest bracket-label">MAY 2020 — JUN 2021</div>
 <h3 class="text-2xl font-headline font-bold mb-3">Lead Developer — InnovationTeam</h3>
@@ -467,7 +467,7 @@
 </ul>
 </article>
 <!-- Item 5 -->
-<article class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="owto" data-stellar-nodes="android ios backend-apis architecture reliability release testing-qa async-reactive leadership cross-functional">
+<article id="experience-ipara" class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-evidence="owto" data-stellar-nodes="android ios backend-apis architecture reliability release testing-qa async-reactive leadership cross-functional">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-outline-variant"></div>
 <div class="font-label text-xs text-outline mb-2 uppercase tracking-widest bracket-label">JUN 2018 — MAY 2020</div>
 <h3 class="text-2xl font-headline font-bold mb-3">Team Lead — iPARA Technologies and Solutions</h3>
@@ -479,7 +479,7 @@
 </ul>
 </article>
 <!-- Item 6 -->
-<article class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-nodes="android kotlin java reliability release testing-qa async-reactive leadership">
+<article id="experience-yoyo" class="stellar-light-cone__role relative pl-12 pb-16" data-stellar-surface="career" data-stellar-nodes="android kotlin java reliability release testing-qa async-reactive leadership">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-outline-variant"></div>
 <div class="font-label text-xs text-outline mb-2 uppercase tracking-widest bracket-label">JUN 2016 — JUN 2018</div>
 <h3 class="text-2xl font-headline font-bold mb-3">Senior Android Developer — YOYO Holdings Pte. Ltd.</h3>
@@ -491,7 +491,7 @@
 </ul>
 </article>
 <!-- Item 7 -->
-<article class="stellar-light-cone__role relative pl-12" data-stellar-surface="career" data-stellar-evidence="websafety" data-stellar-nodes="android ios backend-apis java architecture reliability testing-qa async-reactive privacy-security cross-functional">
+<article id="experience-isbx" class="stellar-light-cone__role relative pl-12" data-stellar-surface="career" data-stellar-evidence="websafety" data-stellar-nodes="android ios backend-apis java architecture reliability testing-qa async-reactive privacy-security cross-functional">
 <div class="absolute -left-[6px] top-0 w-3 h-3 bg-outline-variant"></div>
 <div class="font-label text-xs text-outline mb-2 uppercase tracking-widest bracket-label">MAY 2014 — JUN 2016</div>
 <h3 class="text-2xl font-headline font-bold mb-3">Full-Stack Web and Mobile Developer — Internet Strategy Branding and Execution (ISBX)</h3>
@@ -510,7 +510,7 @@
 <div class="about-region__heading">
 <div>
 <p class="about-region__kicker">[OBSERVATION FIELD · PUBLISHED MANIFEST]</p>
-<h2>The Lab Journal</h2>
+<h2 id="journal-title">The Lab Journal</h2>
 </div>
 <p>[Personal + Hobby Entries From Published Manifest]</p>
 </div>
@@ -539,7 +539,7 @@
 <header class="about-region__heading">
 <div>
 <p class="about-region__kicker">[SYSTEMS FIELD · PRESENT PRACTICE]</p>
-<h2>Systems Field</h2>
+<h2 id="systems-title">Systems Field</h2>
 </div>
 <p>Four connected constellations across current working surfaces, architecture, data flow, and adjacent delivery.</p>
 </header>
@@ -599,7 +599,7 @@
     <a class="hover:text-[#1F5CBA] transition-colors" href="https://github.com/ac-opensource" target="_blank" rel="noreferrer">[github]</a>
   </div>
 </footer>
-<script src="/assets/js/about-spectrograph.js?v=20261220-touch1" defer></script>
+<script src="/assets/js/about-spectrograph.js?v=20261229-polish1" defer></script>
 <script>
   (() => {
     const labJournalRoot = document.getElementById("about-lab-journal");

@@ -7,10 +7,10 @@ const { chromium } = require("playwright");
 const { buildSite } = require("./build-site");
 const { DEFAULT_DB_PATH } = require("./lib/blog-db");
 
-const REDUCED_MOTION_EXPERIMENT_CONTROLLERS = Object.freeze([
-  "assets/experiments/universe-options/logs/spiral-galaxy-archive.js",
-  "assets/experiments/universe-options/work-round-05/supernova-portfolio.js"
-]);
+const REDUCED_MOTION_EXPERIMENT_CONTROLLERS = Object.freeze({
+  "assets/experiments/universe-options/logs/spiral-galaxy-archive.js": "(prefers-reduced-motion: reduce), (forced-colors: active)",
+  "assets/experiments/universe-options/work-round-05/supernova-portfolio.js": "(prefers-reduced-motion: reduce)"
+});
 
 function walkHtmlFiles(root) {
   const files = [];
@@ -149,9 +149,9 @@ async function main() {
   assert(notFoundHtml.includes('action="/search.html"'), "Lost Signal lost its existing Search form.");
   assert(!fs.existsSync(path.join(outputRoot, "assets", "js", "calm-sky.js")));
   assert(!fs.existsSync(path.join(outputRoot, "assets", "css", "calm-sky.css")));
-  for (const controllerPath of REDUCED_MOTION_EXPERIMENT_CONTROLLERS) {
+  for (const [controllerPath, query] of Object.entries(REDUCED_MOTION_EXPERIMENT_CONTROLLERS)) {
     const controller = fs.readFileSync(path.join(outputRoot, controllerPath), "utf8");
-    assert(controller.includes('matchMedia("(prefers-reduced-motion: reduce)")'),
+    assert(controller.includes(`matchMedia("${query}")`),
       `${controllerPath} lost its native reduced-motion behavior.`);
   }
 
@@ -365,6 +365,17 @@ async function main() {
     assert.equal(await reducedPage.locator("[data-calm-sky-toggle], [data-calm-sky-status]").count(), 0);
     assert.equal(await reducedPage.locator("[data-site-search-link], .site-tools").count(), 0,
       "Archived Logs experiment received an invented Search overlay.");
+    const galaxy = reducedPage.locator(".galaxy-hero");
+    const pause = reducedPage.locator("#galaxy-motion");
+    assert.equal(await galaxy.getAttribute("data-galaxy-activity"), "paused");
+    assert(await pause.isDisabled());
+    await reducedPage.emulateMedia({ reducedMotion: "no-preference" });
+    await galaxy.locator("#galaxy-motion:enabled").waitFor({ state: "attached" });
+    assert.equal(await galaxy.getAttribute("data-galaxy-activity"), "running");
+    await reducedPage.emulateMedia({ forcedColors: "active" });
+    await galaxy.locator("#galaxy-motion:disabled").waitFor({ state: "attached" });
+    assert.equal(await galaxy.getAttribute("data-galaxy-activity"), "paused");
+    await reducedPage.emulateMedia({ reducedMotion: "reduce", forcedColors: "none" });
     await reducedPage.goto(`${baseUrl}/search.html?q=privacy`, { waitUntil: "domcontentloaded" });
     await reducedPage.locator("[data-evidence-search-status]").filter({ hasText: /published match/ }).waitFor();
     await reducedPage.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

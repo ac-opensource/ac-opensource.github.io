@@ -1,4 +1,4 @@
-(() => {
+(function mountLogsMotion() {
   "use strict";
 
   // Logs choreography. On a direct visit the galaxy forms: the disk spins up
@@ -9,12 +9,15 @@
   const archive = document.querySelector(".galaxy-index");
   if (!hero || !field || !archive || !("IntersectionObserver" in window)) return;
 
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const forced = matchMedia("(forced-colors: active)");
+  const staticMedia = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active), print");
   const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
-  const allowed = () => !reduced.matches && !forced.matches;
+  const allowed = () => !staticMedia.matches;
   const paused = () => document.getElementById("galaxy-motion")?.getAttribute("aria-pressed") === "true";
-  if (!allowed() || typeof Element.prototype.animate !== "function") return;
+  if (typeof Element.prototype.animate !== "function") return;
+  if (!allowed()) {
+    staticMedia.addEventListener?.("change", mountLogsMotion, { once: true });
+    return;
+  }
 
   const ease = "cubic-bezier(.16,1,.3,1)";
   const running = new Set();
@@ -36,7 +39,7 @@
   // a turbulent cloud collapses, spins up, flattens and lights inside-out).
   // This script only decides when it should play and when each article,
   // a star on its arm, switches on once the gas at its radius has settled.
-  const formationWanted = () => root.dataset.universeMotion !== "arrive"
+  const formationWanted = () => allowed() && !root.dataset.universeMotion
     && scrollY < 40
     && !location.hash
     && location.search.length <= 1
@@ -99,6 +102,7 @@
   root.dataset.logsMotion = "on";
 
   const stream = archive.querySelector(".lm-stream");
+  const resetTilts = [];
   const cue = hero.querySelector(".galaxy-hero__index-link i");
   const motion = document.getElementById("galaxy-motion");
   const core = field.querySelector(".galaxy-core");
@@ -214,6 +218,7 @@
       dirty = true;
       stream.hidden = !allowed() || paused() || !archive.querySelector(".galaxy-entry:not([hidden])");
       progress.hidden = stream.hidden;
+      if (stream.hidden) resetTilts.forEach(reset => reset());
       archive.querySelectorAll(".lm-current").forEach(entry => entry.classList.remove("lm-current"));
       schedule();
     }
@@ -228,8 +233,7 @@
       refresh();
     });
     window.addEventListener("pageshow", refresh);
-    reduced.addEventListener("change", refresh);
-    forced.addEventListener("change", refresh);
+    staticMedia.addEventListener("change", refresh);
     refresh();
   }
 
@@ -254,8 +258,16 @@
     glint.setAttribute("aria-hidden", "true");
     card.querySelector(".galaxy-feature__media")?.append(glint);
     const state = { x: 0, y: 0, tx: 0, ty: 0, frame: 0 };
+    resetTilts.push(() => {
+      cancelAnimationFrame(state.frame);
+      state.frame = state.x = state.y = state.tx = state.ty = 0;
+      card.classList.remove("lm-hover");
+      card.style.removeProperty("--lm-tx");
+      card.style.removeProperty("--lm-ty");
+    });
     const step = () => {
       state.frame = 0;
+      if (paused() || !allowed()) return;
       state.x += (state.tx - state.x) * 0.14;
       state.y += (state.ty - state.y) * 0.14;
       card.style.setProperty("--lm-tx", state.x.toFixed(4));
@@ -294,6 +306,5 @@
     running.forEach((animation) => animation.finish?.());
     delete root.dataset.logsMotion;
   };
-  reduced.addEventListener?.("change", stand);
-  forced.addEventListener?.("change", stand);
+  staticMedia.addEventListener?.("change", stand);
 })();

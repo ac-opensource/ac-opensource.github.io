@@ -1,4 +1,4 @@
-(() => {
+(function mountSupernova() {
   const field = document.querySelector('[data-nova-field]');
   const nova = field?.closest('.work-nova');
   const image = nova?.querySelector('img');
@@ -23,12 +23,11 @@
     measureFocus: measureLandmarkFocus,
     snapshot: () => ({ ...paintedState, focus: paintedFocus }),
   });
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const forced = matchMedia('(forced-colors: active)');
+  const staticMedia = matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active), print');
   const touch = matchMedia('(pointer: coarse)').matches;
   const compact = matchMedia('(max-width: 700px)');
   const connection = navigator.connection;
-  const suppressed = () => reduced.matches || forced.matches || connection?.saveData;
+  const suppressed = () => staticMedia.matches || connection?.saveData;
   const idleHint = touch ? 'Tap to collapse & ignite.' : 'Move to stir. Press to collapse & ignite.';
   let fx = null;
   const staticView = () => {
@@ -40,10 +39,47 @@
     pause.hidden = true;
     delete nova.dataset.renderer;
     document.documentElement.dataset.workSupernova = 'static';
-    hint.textContent = 'A supernova, at rest.';
+    if (hint) hint.textContent = 'A supernova, at rest.';
   };
   staticView();
-  if (suppressed()) return;
+  if (suppressed()) {
+    const blocker = staticMedia.matches ? staticMedia : connection;
+    blocker.addEventListener?.('change', mountSupernova, { once: true });
+    return;
+  }
+  const opening = () => ['pending', 'running', 'revealing'].includes(document.documentElement.dataset.bigBang);
+  if (opening()) {
+    const observer = new MutationObserver(() => {
+      if (opening()) return;
+      observer.disconnect();
+      requestAnimationFrame(mountSupernova);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-big-bang'] });
+    return;
+  }
+  if (document.hidden) {
+    document.addEventListener('visibilitychange', mountSupernova, { once: true });
+    return;
+  }
+  if (location.hash && document.readyState !== 'complete') {
+    window.addEventListener('load', () => requestAnimationFrame(mountSupernova), { once: true });
+    return;
+  }
+  if (!image.complete) {
+    image.addEventListener('load', mountSupernova, { once: true });
+    return;
+  }
+  if (!image.naturalWidth) return;
+  const bounds = nova.getBoundingClientRect();
+  if (bounds.bottom < 0 || bounds.top > innerHeight) {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      mountSupernova();
+    });
+    observer.observe(nova);
+    return;
+  }
   const gl = field.getContext('webgl', { alpha: true, antialias: false, depth: false, premultipliedAlpha: false });
   if (!gl) return;
   const vertex = `attribute vec2 position; varying vec2 uv; void main(){uv=position*.5+.5;gl_Position=vec4(position,0.,1.);}`;
@@ -213,7 +249,7 @@
   const entryReady = () => {
     const root = document.documentElement;
     // Begin the collapse during arrival, alongside the navigation animation.
-    return !['pending','running','revealing'].includes(root.dataset.bigBang) && root.dataset.universeMotion !== 'depart';
+    return !opening() && root.dataset.universeMotion !== 'depart';
   };
   const canRun = () => ready && visible && !document.hidden && !paused && !suppressed() && !lost && entryReady();
   const settled = () => touch && elapsed - pulseStart >= (window.WorkSupernovaFx?.duration || 6);
@@ -274,21 +310,34 @@
     field.dataset.animationState = !canRun() ? 'paused' : settled() ? 'idle' : 'flowing';
     if (field.dataset.animationState === 'flowing') frame = requestAnimationFrame(tick);
   };
-  const resize = () => {
+  const resize = (redraw = false) => {
     measureLandmarkFocus();
+    if (!ready || lost || suppressed()) return;
     const bounds = field.getBoundingClientRect();
     const budget = touch ? 320000 : 750000;
     const ratio = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(budget / Math.max(1,bounds.width*bounds.height)));
     const width = Math.max(1,Math.floor(bounds.width*ratio));
     const height = Math.max(1,Math.floor(bounds.height*ratio));
     fx?.resize();
-    if (field.width === width && field.height === height) return;
-    field.width = width; field.height = height;
-    gl.viewport(0,0,width,height);
-    field.dataset.pixelCount = String(width*height);
-    field.dataset.frameRate = '60';
-    field.dataset.framePacing = 'display';
-    if (ready && !lost) render();
+    if (field.width !== width || field.height !== height) {
+      field.width = width; field.height = height;
+      gl.viewport(0,0,width,height);
+      field.dataset.pixelCount = String(width*height);
+      field.dataset.frameRate = '60';
+      field.dataset.framePacing = 'display';
+      redraw = true;
+    }
+    if (redraw) render();
+  };
+  const showRenderer = () => {
+    field.hidden = false;
+    surface.hidden = false;
+    pause.hidden = false;
+    nova.dataset.renderer = 'active';
+    document.documentElement.dataset.workSupernova = 'interactive';
+    if (hint) hint.textContent = idleHint;
+    resize(true);
+    sync();
   };
   const initialize = () => {
     if (ready || !image.naturalWidth || lost || suppressed()) return;
@@ -301,15 +350,9 @@
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
     ready = true;
-    field.hidden = false;
-    hint.textContent = idleHint;
     fx = window.WorkSupernovaFx?.create({ canvas: fxCanvas, nova, hint, idleHint, touch, compact: () => touch || compact.matches }) || null;
     fx?.reset(0);
-    resize(); render();
-    surface.hidden = false; pause.hidden = false;
-    nova.dataset.renderer = 'active';
-    document.documentElement.dataset.workSupernova = 'interactive';
-    sync();
+    showRenderer();
   };
   surface.addEventListener('pointermove', event => {
     if (event.pointerType !== 'mouse') return;
@@ -335,26 +378,17 @@
   });
   const preferenceChanged = () => {
     if (suppressed()) { sync(); staticView(); }
-    else if (ready && !lost) {
-      field.hidden=false; surface.hidden=false; pause.hidden=false;
-      nova.dataset.renderer='active';
-      document.documentElement.dataset.workSupernova='interactive';
-      hint.textContent=idleHint;
-      sync();
-    } else if (!ready && !lost) {
-      initialize();
-    }
+    else if (ready && !lost) showRenderer();
+    else initialize();
   };
-  reduced.addEventListener('change',preferenceChanged);
-  forced.addEventListener('change',preferenceChanged);
+  staticMedia.addEventListener('change',preferenceChanged);
   connection?.addEventListener?.('change',preferenceChanged);
   document.addEventListener('visibilitychange',sync);
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['data-big-bang','data-universe-motion'] });
   new IntersectionObserver(([entry]) => { visible=entry.isIntersecting; sync(); }).observe(nova);
-  new ResizeObserver(resize).observe(nova);
+  new ResizeObserver(() => resize()).observe(nova);
   field.addEventListener('webglcontextlost', event => {
     event.preventDefault(); lost=true; sync(); staticView();
   });
-  if (image.complete) initialize();
-  else image.addEventListener('load',initialize,{once:true});
+  initialize();
 })();

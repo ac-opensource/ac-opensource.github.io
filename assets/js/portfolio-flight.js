@@ -408,7 +408,21 @@
     if (event.target === rig && event.propertyName === "transform") measure();
   });
   dashboard?.addEventListener("focusin", event => {
-    if (!dashboard.hasAttribute("data-approach") || !event.target.matches(":focus-visible")) return;
+    if (!event.target.matches(":focus-visible")) return;
+    if (event.target.matches("[data-orbit-object]")) {
+      requestAnimationFrame(() => {
+        if (!event.target.matches(":focus-visible")) return;
+        const label = event.target.querySelector(".node-label").getBoundingClientRect();
+        const delta = Math.min(0, label.top - 8) || Math.max(0, label.bottom + 8 - innerHeight);
+        const top = Math.min(Math.floor(layout?.launch?.start ?? Infinity), scrollY + delta);
+        if (top === scrollY) return;
+        position = undefined;
+        window.scrollTo({ top, behavior: "instant" });
+        requestRender();
+      });
+      return;
+    }
+    if (!dashboard.hasAttribute("data-approach")) return;
     const index = event.target.closest(".field-map");
     if (index && !dashboard.hasAttribute("data-index-away")) return;
     const top = index ? voyage.offsetTop - layout.height : 0;

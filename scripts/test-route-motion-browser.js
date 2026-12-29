@@ -13,6 +13,80 @@ async function scroll(page, top) {
   await page.evaluate(top => window.scrollTo({ top, behavior: "instant" }), top);
 }
 
+async function checkMotionOptIn(page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  if (page.viewportSize().width < 500) {
+    await visit(page, "/work.html#project-orchestrum");
+    for (const id of ["orchestrum", "mempalace", "orchestrum", "persons-finder"]) {
+      await page.evaluate(id => { location.hash = "project-" + id; }, id);
+      await page.waitForFunction(id => {
+        const card = document.getElementById("project-" + id).getBoundingClientRect();
+        return card.left >= 0 && card.right <= innerWidth && card.top >= 0 && card.top < innerHeight;
+      }, id);
+    }
+  }
+  await visit(page, "/work.html");
+  assert.equal(await page.locator("html").getAttribute("data-work-supernova"), "static");
+  assert.equal(await page.locator(".wm-progress").count(), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.locator('html[data-work-motion="on"]').waitFor();
+  if (await page.evaluate(() => Boolean(document.createElement("canvas").getContext("webgl")))) {
+    const pause = page.locator("[data-nova-pause]");
+    await pause.click();
+    await page.locator(".work-nova[data-paused]").waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await pause.waitFor({ state: "hidden" });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await pause.waitFor({ state: "visible" });
+    assert.equal(await pause.textContent(), "Resume motion");
+    assert.equal(await page.locator("[data-nova-field]").getAttribute("data-animation-state"), "paused");
+  }
+  assert.equal(await page.locator(".wm-progress").count(), 1);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await visit(page, "/blog/");
+  await page.locator('#galaxy-field[data-ready="true"]').waitFor();
+  assert.equal(await page.locator(".lm-progress").count(), 0);
+  await visit(page, "/blog/?q=android#blog-feed");
+  const read = page.locator('.galaxy-entry[data-slug*="-itvx-"] .galaxy-entry__actions a');
+  const position = await read.evaluate(link => {
+    link.focus({ preventScroll: true });
+    link.scrollIntoView({ block: "center", behavior: "instant" });
+    return link.getBoundingClientRect().top;
+  });
+  await page.keyboard.press("Enter");
+  await page.waitForURL("**/case-study-itvx-playback-at-candyspace.html");
+  await page.goBack();
+  await page.waitForFunction(y => {
+    const link = document.activeElement;
+    return link.matches('.galaxy-entry[data-slug*="-itvx-"] .galaxy-entry__actions a')
+      && Math.abs(link.getBoundingClientRect().top - y) <= 2;
+  }, position);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  assert(await read.evaluate((link, y) => document.activeElement === link
+    && Math.abs(link.getBoundingClientRect().top - y) <= 2, position), "The archive jumped after restoring the article.");
+  assert.equal(await page.locator("#galaxy-search").inputValue(), "android");
+  await page.locator("#galaxy-search").evaluate(search => {
+    for (const query of ["software engineering", "technical android", "travel photography",
+      "shipping production Kotlin", "case study portfolio", "itvx playback"]) {
+      for (let i = 0; i <= query.length; i += 1) {
+        search.value = query.slice(0, i);
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+  });
+  await page.waitForFunction(() => new URLSearchParams(location.search).get("q") === "itvx playback"
+    && document.querySelectorAll(".galaxy-entry:not([hidden])").length === 1);
+  await page.locator("#galaxy-search").fill("");
+  await page.waitForFunction(() => !location.search);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.locator('html[data-logs-motion="on"] .lm-stream:not([hidden])').waitFor({ state: "attached" });
+  assert.equal(await page.locator(".lm-progress").count(), 1);
+}
+
 async function checkWork(page) {
   await visit(page, "/work.html");
   const action = page.locator(".work-hero__actions a").first();
@@ -57,10 +131,40 @@ async function checkWork(page) {
 }
 
 async function checkWorkScreens(page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    window.workContexts = [];
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (this.hasAttribute("data-nova-field") && type.startsWith("webgl")) {
+        window.workContexts.push(document.documentElement.dataset.bigBang || "inactive");
+      }
+      return getContext.call(this, type, ...args);
+    };
+  });
+  await visit(page, "/work.html#project-itvx");
+  const landing = await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      top: document.querySelector("#project-itvx").getBoundingClientRect().top,
+      header: document.querySelector("#site-topbar").getBoundingClientRect().bottom,
+      behavior: getComputedStyle(document.documentElement).scrollBehavior,
+      contexts: window.workContexts
+    };
+  });
+  assert(landing.top >= landing.header && landing.top < landing.header + 30, JSON.stringify(landing));
+  assert.equal(landing.behavior, "smooth", "Work did not restore in-page scrolling after direct entry.");
+  assert.deepEqual(landing.contexts, [], "The offscreen Work hero allocated a renderer.");
+  await scroll(page, 0);
+  await page.waitForFunction(() => window.workContexts.length);
+  assert.deepEqual(await page.evaluate(() => window.workContexts.filter(phase => !["inactive", "complete"].includes(phase))), []);
   await visit(page, "/work.html");
   assert.equal(await page.locator(".work-nova img").count(), 1);
   assert.equal(await page.locator(".work-nova a").count(), 0);
-  assert.equal(await page.locator(".screen-expand").count(), 7);
+  assert.equal(await page.locator(".work-case .screen-expand, .work-showcase .screen-expand").count(), 7);
+  assert.equal(await page.locator(".work-archive-card .screen-expand").count(), 7);
+  assert.equal(await page.locator("#project-persons-finder .screen-expand").count(), 1);
+  assert.equal(await page.locator("a .screen-expand").count(), 0);
+  assert.equal(await page.locator('#project-solo a[href*="play.google.com"] img').count(), 1);
   const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
   const activate = target => touch ? target.tap() : target.click();
   await activate(page.locator('.work-project-links a[href="#project-itvx"]'));
@@ -71,17 +175,56 @@ async function checkWorkScreens(page) {
     return location.hash === "#project-itvx" && y >= header.bottom && y < header.bottom + 30;
   });
   const open = project.locator(".screen-expand");
-  await activate(open);
   const viewer = page.getByRole("dialog", { name: "ITVX" });
+  const retry = !touch && page.viewportSize().width > 800;
+  if (retry) {
+    await page.route("**/img_itvx_home.webp", route => route.fulfill({ status: 503, body: "Offline" }), { times: 1 });
+  }
+  await activate(open);
+  if (retry) await viewer.getByRole("button", { name: "Try again" }).click();
   const selected = file => page.waitForFunction(file => {
     const strip = document.querySelector(".screen-viewer__strip");
     const image = strip.children[Math.round(strip.scrollLeft / strip.clientWidth)];
     return image?.src.endsWith(file) && image.naturalWidth > 0;
   }, file);
   await selected("img_itvx_home.webp");
+  assert(await viewer.getByRole("button", { name: "Zoom in" }).isEnabled());
   const position = await page.evaluate(() => scrollY);
   if (touch) await viewer.getByRole("button", { name: "Next screen" }).tap();
   else await page.keyboard.press("ArrowRight");
+  await selected("img_itvx_live.webp");
+  assert.match(await viewer.locator(".screen-viewer__caption").textContent(), /Six Nations/);
+  await page.keyboard.press("Home");
+  await selected("img_itvx_library.webp");
+  await page.keyboard.press("End");
+  await selected("img_itvx_live.webp");
+  await activate(viewer.getByRole("button", { name: "Zoom in" }));
+  const strip = viewer.locator(".screen-viewer__strip");
+  assert(await strip.evaluate(el => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight));
+  const offset = await strip.evaluate(el => el.scrollTop);
+  await page.keyboard.press("ArrowDown");
+  assert(await strip.evaluate(el => el.scrollTop) > offset, "Arrow keys pan the enlarged image.");
+  if (touch) {
+    const { width, height } = page.viewportSize();
+    await page.keyboard.press("ArrowRight");
+    const pan = await strip.evaluate(el => ({
+      x: el.scrollLeft, y: el.scrollTop, width: el.scrollWidth, height: el.scrollHeight
+    }));
+    assert(pan.x > 0);
+    await page.setViewportSize({ width: height, height: width });
+    await page.waitForFunction(() => {
+      const el = document.querySelector(".screen-viewer__strip");
+      return el.clientWidth > el.clientHeight && el.scrollWidth === el.clientWidth;
+    });
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(pan => {
+      const el = document.querySelector(".screen-viewer__strip");
+      return el.clientHeight > el.clientWidth && el.scrollWidth === pan.width && el.scrollHeight === pan.height;
+    }, pan);
+    assert(await strip.evaluate((el, { x, y }) => Math.abs(el.scrollLeft - x) <= 2
+      && Math.abs(el.scrollTop - y) <= 2, pan), "Rotation lost the zoomed detail.");
+  }
+  await activate(viewer.getByRole("button", { name: "Zoom out" }));
   await selected("img_itvx_live.webp");
   if (touch) await viewer.getByRole("button", { name: "Close preview" }).tap();
   else await page.keyboard.press("Escape");
@@ -118,10 +261,13 @@ async function checkLogs(page) {
   await search.fill("rust");
   await page.waitForFunction(n => document.querySelectorAll(".galaxy-entry:not([hidden])").length < n, count);
   await expectStars(null);
+  assert(await page.locator(".galaxy-node.is-muted").evaluateAll(nodes => nodes.every(node =>
+    node.inert && getComputedStyle(node.querySelector(".galaxy-node__label")).visibility === "hidden")));
   await search.fill("unmatched-query-777777");
   await expectStars(0);
   await search.fill("");
   await expectStars(count);
+  assert.equal(await page.locator(".galaxy-node[inert]").count(), 0);
   await page.waitForFunction(() => {
     const trail = document.querySelector(".lm-wake");
     const origin = trail.getPointAtLength(0).matrixTransform(trail.getScreenCTM());
@@ -136,6 +282,72 @@ async function checkLogs(page) {
   assert.equal(await page.locator(".galaxy-entry.lm-current").count(), 0);
   await page.locator("#galaxy-motion").click();
   await expectStars(count);
+}
+
+async function checkLogsPreview(page) {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await visit(page, "/blog/");
+  await page.locator("#galaxy-motion").tap();
+  const search = page.locator("#galaxy-search");
+  await search.fill("a");
+  await search.press("Enter");
+  await page.locator('.galaxy-hero[data-galaxy-activity="paused"][data-encounter-phase="remnant"]').waitFor();
+  const matches = page.locator(".galaxy-node.is-match");
+  assert(await matches.count() > 20);
+  assert(await matches.evaluateAll(stars => stars.every(star => {
+    star.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = star.getBoundingClientRect();
+    return star.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  })), "Tapping a paused result would open another entry.");
+
+  await page.setViewportSize({ width: 640, height: 360 });
+  await search.fill("ITVX");
+  await search.press("Enter");
+  await page.waitForFunction(() => {
+    const bar = document.querySelector(".galaxy-playback").getBoundingClientRect();
+    const header = document.querySelector("#site-topbar").getBoundingClientRect();
+    return bar.top >= header.bottom && bar.top < header.bottom + 24;
+  });
+  assert(await matches.evaluate(star => {
+    const rect = star.getBoundingClientRect();
+    return rect.top >= document.querySelector(".galaxy-playback").getBoundingClientRect().bottom
+      && rect.bottom <= innerHeight;
+  }), "The only search result is outside the visible field.");
+  await matches.tap();
+  await page.locator('#galaxy-focus[data-frame-state="settled"]').waitFor();
+  const body = page.locator("#galaxy-focus-body");
+  assert(await body.evaluate(el => {
+    el.scrollTop = el.scrollHeight;
+    return el.tabIndex === 0 && el.scrollTop > 0;
+  }));
+  for (const action of ["#galaxy-release", "#galaxy-focus-link"]) {
+    assert(await page.locator(action).evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.top >= document.querySelector("#site-topbar").getBoundingClientRect().bottom
+        && r.bottom <= innerHeight && r.height >= 44
+        && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), action + " is covered or clipped in landscape.");
+  }
+  await page.locator("#galaxy-release").tap();
+  await page.locator("#galaxy-replay").tap();
+  await page.locator('.galaxy-hero[data-galaxy-activity="running"]').waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const bookmark = page.locator(".galaxy-entry:not([hidden]) [data-bookmark-slug]");
+  const saved = page.locator("[data-saved-filter]");
+  await bookmark.tap();
+  assert.equal(await bookmark.getAttribute("aria-pressed"), "true");
+  await saved.tap();
+  await bookmark.tap();
+  assert(await saved.evaluate(button => button === document.activeElement));
+  const showAll = page.locator("[data-galaxy-no-matches] button");
+  assert(await showAll.evaluate(button => {
+    const b = button.getBoundingClientRect();
+    return b.top >= document.querySelector("#site-topbar").getBoundingClientRect().bottom && b.bottom <= innerHeight;
+  }), "Removing the last bookmark stranded the reader below the filters.");
+  await showAll.tap();
+  assert.equal(await saved.getAttribute("aria-pressed"), "false");
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await page.locator(".galaxy-entry[hidden]").count(), 0);
 }
 
 async function checkArticle(page) {
@@ -216,6 +428,35 @@ async function checkInstruments(page) {
   const probe = await page.locator(".lost-signal__probe").boundingBox();
   await page.locator(".lost-signal__routes a").last().focus();
   await page.waitForFunction(x => Math.abs(document.querySelector(".lost-signal__probe").getBoundingClientRect().left - x) > 10, probe.x);
+}
+
+async function checkOrbitKeyboard(page) {
+  const viewport = page.viewportSize();
+  const tab = page.context().browser().browserType() === webkit ? "Alt+Tab" : "Tab";
+  const expectLabel = key => page.waitForFunction(key => {
+    const node = document.activeElement;
+    if (node.dataset.orbitObject !== key || !node.matches(":focus-visible")) return false;
+    const label = node.querySelector(".node-label");
+    const rect = label.getBoundingClientRect();
+    return Number(getComputedStyle(label).opacity) > .9 && rect.top >= 5 && rect.bottom <= innerHeight - 5
+      && node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }, key);
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    await page.emulateMedia({ reducedMotion });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await visit(page, "/");
+    await page.keyboard.press(tab);
+    await page.locator('[data-orbit-object="projects"]').focus();
+    await page.keyboard.press(tab);
+    await expectLabel("threads");
+    await page.keyboard.press("End");
+    await expectLabel("contact");
+    await page.keyboard.press("Enter");
+    await page.locator(".detail-close:focus").waitFor();
+    await page.keyboard.press("Escape");
+    await expectLabel("contact");
+  }
+  await page.setViewportSize(viewport);
 }
 
 async function checkPortfolioFlight(page) {
@@ -378,10 +619,12 @@ async function main() {
           page.setDefaultTimeout(10000);
           const errors = [];
           page.on("pageerror", error => errors.push(error.message));
+          await checkMotionOptIn(page);
           await checkWork(page);
           await checkLogs(page);
           await checkArticle(page);
           await checkInstruments(page);
+          if (viewport.width === 390) await checkOrbitKeyboard(page);
           await checkPortfolioFlight(page);
           await checkWorkScreens(page);
           assert.deepEqual(errors, []);
@@ -395,6 +638,7 @@ async function main() {
         await checkTouchScrolling(phone, engine);
         await checkPortfolioFlight(phone);
         await checkWorkScreens(phone);
+        await checkLogsPreview(phone);
         assert.deepEqual(errors, []);
         await phone.close();
         console.log(engine.name(), "touch scrolling and mobile toolbar passed");

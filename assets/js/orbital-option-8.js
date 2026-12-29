@@ -50,7 +50,8 @@
     ["threads", "Current work radar"],
     ["contact", "Contact"],
   ]);
-  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+  const printMedia = window.matchMedia("print");
   const motionIsReduced = () => reducedMotionQuery.matches;
   const touch = window.matchMedia("(pointer: coarse)");
   const shortQuery = window.matchMedia("(orientation: landscape) and (max-height: 560px) and (max-width: 1000px)");
@@ -584,9 +585,10 @@
     state.frameRequest = 0;
   };
 
+  const suspended = () => printMedia.matches || document.documentElement.dataset.universeMotion === "depart";
   const shouldAnimate = () => (
     !state.reduced && !state.paused && !state.cameraHeld &&
-    state.phase !== "dismissing" && !document.hidden && !state.offscreen && !state.inFlight
+    state.phase !== "dismissing" && !document.hidden && !state.offscreen && !state.inFlight && !suspended()
   );
 
   const easedOrbitRate = (profile, delta) => {
@@ -626,13 +628,14 @@
   };
 
   const syncMotion = () => {
-    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden || state.offscreen || state.inFlight ? "idle" : "active";
+    document.body.dataset.orbitalMotion = state.paused || state.reduced || document.hidden || state.offscreen || state.inFlight || suspended() ? "idle" : "active";
     root.dataset.motion = state.reduced ? "reduced" : (state.paused ? "paused" : "active");
     motionToggle.setAttribute("aria-disabled", String(state.reduced));
     motionToggle.setAttribute("aria-pressed", String(state.paused));
     motionToggle.textContent = state.reduced ? "[reduced]" : (state.paused ? "[resume]" : "[pause]");
     if (motionReadout) motionReadout.textContent = `MOTION / ${root.dataset.motion.toUpperCase()}`;
-    startFrame();
+    if (suspended()) stopFrame();
+    else startFrame();
   };
 
   const syncResetControl = () => {
@@ -1381,7 +1384,7 @@
   });
 
   backdrop.addEventListener("click", () => dismiss({ opener: mapHome }));
-  closeButton.addEventListener("click", () => dismiss({ opener: mapHome }));
+  closeButton.addEventListener("click", () => dismiss());
   previousFacet.addEventListener("click", () => traverseFacet(-1, { focusTarget: previousFacet }));
   nextFacet.addEventListener("click", () => traverseFacet(1, { focusTarget: nextFacet }));
   detailLayer.addEventListener("pointerdown", (event) => {
@@ -1424,7 +1427,7 @@
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Escape" && state.selected) {
       event.preventDefault();
-      dismiss({ opener: mapHome });
+      dismiss();
       return;
     }
     if (!state.selected || event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable='true']")) return;
@@ -1495,6 +1498,9 @@
     syncMotion();
   };
   reducedMotionQuery.addEventListener?.("change", syncReducedMotion);
+  printMedia.addEventListener?.("change", syncMotion);
+  document.addEventListener("universe-perspective:depart", syncMotion);
+  document.addEventListener("universe-perspective:settled", syncMotion);
   compactQuery.addEventListener?.("change", scheduleResize);
   phoneQuery.addEventListener?.("change", scheduleResize);
 

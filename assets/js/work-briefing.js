@@ -81,8 +81,12 @@
     return validBrief(panel?.dataset.briefPanel) ? panel.dataset.briefPanel : null;
   }
 
-  function revealArchivedTarget() {
+  function revealProjectTarget() {
     const target = fragmentTarget();
+    const rail = target?.parentElement;
+    if (rail?.matches(".work-public-grid") && rail.scrollWidth > rail.clientWidth) {
+      rail.scrollLeft = target.offsetLeft - rail.firstElementChild.offsetLeft;
+    }
     if (archiveDossier && target && (target === archiveDossier || archiveDossier.contains(target))) {
       archiveDossier.open = true;
       target.scrollIntoView({ behavior: "instant", block: "start" });
@@ -347,21 +351,21 @@
   window.addEventListener("resize", syncBriefRails, { passive: true });
   window.addEventListener("popstate", () => {
     applyLocation();
-    revealArchivedTarget();
+    revealProjectTarget();
   });
   window.addEventListener("hashchange", () => {
     applyLocation();
-    revealArchivedTarget();
+    revealProjectTarget();
   });
   window.addEventListener("pageshow", () => {
     applyLocation();
-    revealArchivedTarget();
+    revealProjectTarget();
   });
 
   const url = new URL(window.location.href);
   const requestedBrief = url.searchParams.get("brief");
   applyLocation();
-  revealArchivedTarget();
+  revealProjectTarget();
   if (requestedBrief && !validBrief(requestedBrief)) {
     url.searchParams.delete("brief");
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);

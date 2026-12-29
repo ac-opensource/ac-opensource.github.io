@@ -3,9 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../assets/js/work-supernova-field.js'), 'utf8');
+const opening = source.match(/const opening = \(\) => [^;]+;/);
 const entryBody = source.match(/const entryReady = \(\) => \{([\s\S]*?)\n  \};/);
-assert(entryBody, 'Locate the actual navigation gate');
-const entryReady = new Function('document', entryBody[1]);
+assert(opening && entryBody, 'Locate the actual loader and navigation gates');
+const entryReady = new Function('document', opening[0] + entryBody[1]);
 for (const motion of [undefined, 'arrive']) {
   assert(entryReady({ documentElement: { dataset: { universeMotion: motion } } }),
     'The supernova must begin immediately on direct load and during navigation arrival');

@@ -29,17 +29,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="/assets/experiments/universe-options/logs/spiral-galaxy-archive.css?v=20261212-labels1"/>
+<link rel="stylesheet" href="/assets/experiments/universe-options/logs/spiral-galaxy-archive.css?v=20261229-polish1"/>
 <link rel="stylesheet" href="/assets/css/universe-field-map.css?v=20261005-design1"/>
 <link href="/assets/css/universe-perspective-navigation.css?v=20261220-touch1" rel="stylesheet" data-universe-perspective-styles/>
 <link href="/assets/css/logs-theme.css?v=20260908-toggle1" rel="stylesheet"/>
 <link href="/assets/css/logs-surface.css?v=20261005-design1" rel="stylesheet"/>
-<link href="/assets/css/logs-search.css?v=20261004-console1" rel="stylesheet"/>
-<link href="/assets/css/logs-motion.css?v=20261222-orbit1" rel="stylesheet"/>
+<link href="/assets/css/logs-search.css?v=20261229-polish1" rel="stylesheet"/>
+<link href="/assets/css/logs-motion.css?v=20261229-polish1" rel="stylesheet"/>
 <script src="/assets/js/logs-theme.js?v=20261004-header1"></script>
 <script src="/assets/js/about-butterfly-field.js?v=20261212-navigation1" defer></script>
 <script src="/assets/js/universe-solid-field.js?v=20261006-identity1" defer></script>
-<script src="/assets/js/universe-theme-transition.js?v=20261222-flight1"></script>
+<script src="/assets/js/universe-theme-transition.js?v=20261229-polish1"></script>
 <script>document.documentElement.classList.replace("no-js", "js");</script>
 <!-- generated: blog-collection-jsonld:start -->
 <script type="application/ld+json">{
@@ -297,6 +297,10 @@
           <input id="galaxy-search" type="search" autocomplete="off" maxlength="160" enterkeyhint="search" placeholder="Search by title or topic" aria-describedby="galaxy-suggestions-label"/>
           <button type="reset" aria-label="Clear search">Clear</button>
         </div>
+        <div class="galaxy-tuner__empty" data-galaxy-no-matches hidden>
+          <p></p>
+          <button type="button">Show all</button>
+        </div>
         <div class="galaxy-suggestions" data-galaxy-suggestions hidden>
           <span id="galaxy-suggestions-label">Try</span>
           <button type="button" data-suggest="Android">Android</button>
@@ -327,9 +331,11 @@
       <aside id="galaxy-focus" class="galaxy-focus" aria-labelledby="galaxy-focus-title" aria-live="polite" hidden>
         <button id="galaxy-release" type="button" aria-label="Close selected entry">Close</button>
         <p id="galaxy-focus-meta" class="galaxy-focus__meta"></p>
-        <h2 id="galaxy-focus-title"></h2>
-        <p id="galaxy-focus-summary"></p>
-        <p id="galaxy-focus-topics" class="galaxy-focus__topics"></p>
+        <div id="galaxy-focus-body">
+          <h2 id="galaxy-focus-title"></h2>
+          <p id="galaxy-focus-summary"></p>
+          <p id="galaxy-focus-topics" class="galaxy-focus__topics"></p>
+        </div>
         <a id="galaxy-focus-link" href="/blog/">Read entry <span aria-hidden="true">↗</span></a>
       </aside>
     </div>
@@ -353,7 +359,7 @@
       <p>Production systems sit beside the observations that sharpen how I think: family, travel, photography, reflection, and the night sky.</p>
     </header>
 <!-- generated: blog-featured:start -->
-<section id="galaxy-featured" class="galaxy-featured" aria-labelledby="galaxy-featured-title">
+<section id="galaxy-featured" class="galaxy-featured" aria-labelledby="galaxy-featured-title" data-search-exclude>
 <div class="galaxy-group__header">
 <h3 id="galaxy-featured-title" class="galaxy-group__title">Start here</h3>
 <p class="galaxy-group__note">Three pieces that show the range: mobile architecture, working with agents, and life away from the editor.</p>
@@ -380,13 +386,13 @@
 </ol>
 </section>
 <!-- generated: blog-featured:end -->
-    <section id="blog-feed" aria-label="Published writing" tabindex="-1">
+    <section id="blog-feed" aria-label="Published writing" tabindex="-1" data-search-exclude data-archive-count="28">
 <div class="galaxy-group" data-galaxy-group="writing">
 <div class="galaxy-group__header">
 <h3 id="galaxy-group-writing" class="galaxy-group__title">Writing <span class="galaxy-group__count" data-galaxy-group-count>18</span></h3>
 </div>
 <div id="galaxy-list" class="galaxy-list" aria-labelledby="galaxy-group-writing" aria-live="polite">
-<article class="galaxy-entry has-media" data-slug="2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system" data-blog-slug="2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system" data-blog-slug="2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-08-06">2026-08-06</time><span>7 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system.html">Rebuilding My Homepage as an Interactive Orbital System</a></h4>
@@ -395,7 +401,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-08-06-how-i-rebuilt-my-homepage-as-an-interactive-orbital-system.html" aria-label="Read Rebuilding My Homepage as an Interactive Orbital System"><img src="/blog/images/orbital-homepage-value-chain-hero.svg" alt="Diagram of product direction becoming an orbital homepage while the engineer moves upward from implementation mechanics to verified delivery." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-07-22-its-not-okay-to-stay-not-okay" data-blog-slug="2026-07-22-its-not-okay-to-stay-not-okay" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-07-22-its-not-okay-to-stay-not-okay" data-blog-slug="2026-07-22-its-not-okay-to-stay-not-okay" data-post-category="reflection" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">reflection<time datetime="2026-07-22">2026-07-22</time><span>8 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-07-22-its-not-okay-to-stay-not-okay.html">It’s Not Okay to Not Be Okay</a></h4>
@@ -404,7 +410,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-07-22-its-not-okay-to-stay-not-okay.html" aria-label="Read It’s Not Okay to Not Be Okay"><img src="/blog/images/not-okay-is-a-starting-point-640.avif" srcset="/blog/images/not-okay-is-a-starting-point-320.avif 320w, /blog/images/not-okay-is-a-starting-point-640.avif 640w" sizes="(max-width: 767px) 19rem, 12rem" alt="A person faces a house engulfed in flames while overlaid text compares saying I’m not okay to noticing a fire without taking action or calling for help." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-07-22-the-fortress-we-mistake-for-home" data-blog-slug="2026-07-22-the-fortress-we-mistake-for-home" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-07-22-the-fortress-we-mistake-for-home" data-blog-slug="2026-07-22-the-fortress-we-mistake-for-home" data-post-category="reflection" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">reflection<time datetime="2026-07-22">2026-07-22</time><span>6 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-07-22-the-fortress-we-mistake-for-home.html">The Fortress We Mistake for Home</a></h4>
@@ -413,7 +419,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-07-22-the-fortress-we-mistake-for-home.html" aria-label="Read The Fortress We Mistake for Home"><img src="/blog/images/fortress-we-mistake-for-home-640.avif" srcset="/blog/images/fortress-we-mistake-for-home-320.avif 320w, /blog/images/fortress-we-mistake-for-home-640.avif 640w" sizes="(max-width: 767px) 19rem, 12rem" alt="An open notebook illustration with a Carl Jung quotation above a person crouched between a mirror and a fortress of labeled distractions and excuses." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-07-21-what-building-persons-finder-taught-me" data-blog-slug="2026-07-21-what-building-persons-finder-taught-me" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-07-21-what-building-persons-finder-taught-me" data-blog-slug="2026-07-21-what-building-persons-finder-taught-me" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-07-21">2026-07-21</time><span>8 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-07-21-what-building-persons-finder-taught-me.html">What Building a Small Backend Taught Me About AI-Ready Engineering</a></h4>
@@ -422,7 +428,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-07-21-what-building-persons-finder-taught-me.html" aria-label="Read What Building a Small Backend Taught Me About AI-Ready Engineering"><img src="/blog/images/persons-finder-architecture-hero.svg" alt="Blueprint-style diagram connecting an API contract to location history, a last-known projection, and a guarded AI bio boundary." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-04-30-agents-that-leave-receipts" data-blog-slug="2026-04-30-agents-that-leave-receipts" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-04-30-agents-that-leave-receipts" data-blog-slug="2026-04-30-agents-that-leave-receipts" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-04-30">2026-04-30</time><span>7 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-04-30-agents-that-leave-receipts.html">Agents That Leave Receipts</a></h4>
@@ -431,7 +437,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-04-30-agents-that-leave-receipts.html" aria-label="Read Agents That Leave Receipts"><img src="/blog/images/agent-handoff-loop-hero.svg" alt="Blueprint-style diagram of a durable agent workflow connecting tickets, local agents, verification, memory, and handoff notes." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-04-09-how-i-use-mempalace-with-local-agents" data-blog-slug="2026-04-09-how-i-use-mempalace-with-local-agents" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-04-09-how-i-use-mempalace-with-local-agents" data-blog-slug="2026-04-09-how-i-use-mempalace-with-local-agents" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-04-09">2026-04-09</time><span>7 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-04-09-how-i-use-mempalace-with-local-agents.html">How I Use MemPalace to Make Local Agents Better</a></h4>
@@ -440,7 +446,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-04-09-how-i-use-mempalace-with-local-agents.html" aria-label="Read How I Use MemPalace to Make Local Agents Better"><img src="/blog/images/mempalace-local-agents-hero.svg" alt="Blueprint-style diagram showing MemPalace workflow for local agents with wake-up, verify, taxonomy, and diary layers." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-04-07-one-rust-core-across-android-and-ios" data-blog-slug="2026-04-07-one-rust-core-across-android-and-ios" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-04-07-one-rust-core-across-android-and-ios" data-blog-slug="2026-04-07-one-rust-core-across-android-and-ios" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-04-07">2026-04-07</time><span>8 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-04-07-one-rust-core-across-android-and-ios.html">Deep Dive: One Rust Core Across Android and iOS</a></h4>
@@ -449,7 +455,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-04-07-one-rust-core-across-android-and-ios.html" aria-label="Read Deep Dive: One Rust Core Across Android and iOS"><img src="/blog/images/cross-platform-rust-core-hero.svg" alt="Diagram showing one Rust core feeding both Android and iOS through a unified runtime boundary." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-03-26-career-trajectory-platform-ownership" data-blog-slug="2026-03-26-career-trajectory-platform-ownership" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-03-26-career-trajectory-platform-ownership" data-blog-slug="2026-03-26-career-trajectory-platform-ownership" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-03-26">2026-03-26</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-03-26-career-trajectory-platform-ownership.html">Career Growth as Ownership, Not Just Job Titles</a></h4>
@@ -458,7 +464,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-03-26-career-trajectory-platform-ownership.html" aria-label="Read Career Growth as Ownership, Not Just Job Titles"><img src="/blog/images/career-platform-ownership-hero.svg" alt="Career timeline from feature delivery to platform ownership and organizational impact." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-03-26-cognitive-profile-deep-dive" data-blog-slug="2026-03-26-cognitive-profile-deep-dive" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-03-26-cognitive-profile-deep-dive" data-blog-slug="2026-03-26-cognitive-profile-deep-dive" data-post-category="reflection" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">reflection<time datetime="2026-03-26">2026-03-26</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-03-26-cognitive-profile-deep-dive.html">Using Emergenetics and Harrison as Calibration Tools</a></h4>
@@ -467,7 +473,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-03-26-cognitive-profile-deep-dive.html" aria-label="Read Using Emergenetics and Harrison as Calibration Tools"><img src="/blog/images/cognitive-profile-cover.svg" alt="Abstract visualization of assessment signals used for personal calibration." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-03-26-e2e-and-visual-qa-for-personal-websites" data-blog-slug="2026-03-26-e2e-and-visual-qa-for-personal-websites" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-03-26-e2e-and-visual-qa-for-personal-websites" data-blog-slug="2026-03-26-e2e-and-visual-qa-for-personal-websites" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-03-26">2026-03-26</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-03-26-e2e-and-visual-qa-for-personal-websites.html">End-to-End and Visual QA for Personal Websites</a></h4>
@@ -476,7 +482,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-03-26-e2e-and-visual-qa-for-personal-websites.html" aria-label="Read End-to-End and Visual QA for Personal Websites"><img src="/blog/images/e2e-visual-qa-hero.svg" alt="Playwright-style test and visual regression loop represented as a technical blueprint." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-03-26-editable-blog-system-on-github-pages" data-blog-slug="2026-03-26-editable-blog-system-on-github-pages" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-03-26-editable-blog-system-on-github-pages" data-blog-slug="2026-03-26-editable-blog-system-on-github-pages" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-03-26">2026-03-26</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-03-26-editable-blog-system-on-github-pages.html">Building an Editable Blog That Still Works on GitHub Pages</a></h4>
@@ -485,7 +491,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-03-26-editable-blog-system-on-github-pages.html" aria-label="Read Building an Editable Blog That Still Works on GitHub Pages"><img src="/blog/images/editable-blog-github-pages-hero.svg" alt="Diagram showing editor input saved to SQLite then generated as static blog outputs." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-03-26-from-mobile-developer-to-ai-accelerated-engineer" data-blog-slug="2026-03-26-from-mobile-developer-to-ai-accelerated-engineer" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-03-26-from-mobile-developer-to-ai-accelerated-engineer" data-blog-slug="2026-03-26-from-mobile-developer-to-ai-accelerated-engineer" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-03-26">2026-03-26</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-03-26-from-mobile-developer-to-ai-accelerated-engineer.html">From Mobile Developer to AI-Accelerated Engineer</a></h4>
@@ -494,7 +500,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-03-26-from-mobile-developer-to-ai-accelerated-engineer.html" aria-label="Read From Mobile Developer to AI-Accelerated Engineer"><img src="/blog/images/ai-accelerated-engineer-hero.svg" alt="Abstract transition from mobile stack modules into an AI-accelerated engineering graph." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2026-03-26-prompt-patterns-for-production-ready-code" data-blog-slug="2026-03-26-prompt-patterns-for-production-ready-code" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2026-03-26-prompt-patterns-for-production-ready-code" data-blog-slug="2026-03-26-prompt-patterns-for-production-ready-code" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2026-03-26">2026-03-26</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2026-03-26-prompt-patterns-for-production-ready-code.html">Prompt Patterns for Reviewable, Production-Ready Code</a></h4>
@@ -503,7 +509,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2026-03-26-prompt-patterns-for-production-ready-code.html" aria-label="Read Prompt Patterns for Reviewable, Production-Ready Code"><img src="/blog/images/prompt-patterns-hero.svg" alt="Structured prompt components flow into review and verification checks." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2024-10-08-running-ai-fleet-learnings" data-blog-slug="2024-10-08-running-ai-fleet-learnings" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2024-10-08-running-ai-fleet-learnings" data-blog-slug="2024-10-08-running-ai-fleet-learnings" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2025-09-28">2025-09-28</time><span>4 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2024-10-08-running-ai-fleet-learnings.html">Running an Agent Fleet Without Losing the Plot</a></h4>
@@ -512,16 +518,16 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2024-10-08-running-ai-fleet-learnings.html" aria-label="Read Running an Agent Fleet Without Losing the Plot"><img src="/blog/images/agent-fleet-phone-lights-640.avif" srcset="/blog/images/agent-fleet-phone-lights-320.avif 320w, /blog/images/agent-fleet-phone-lights-640.avif 640w" sizes="(max-width: 767px) 19rem, 12rem" alt="A hand holds a smartphone against blurred colored lights." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2024-11-02-sunrise-trail-runs" data-blog-slug="2024-11-02-sunrise-trail-runs" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2024-11-02-sunrise-trail-runs" data-blog-slug="2024-11-02-sunrise-trail-runs" data-post-category="hobby" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">hobby<time datetime="2025-02-05">2025-02-05</time><span>4 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2024-11-02-sunrise-trail-runs.html">A Month in New Zealand</a></h4>
     <p class="galaxy-entry__summary">Family holidays in Auckland, a compressed South Island road trip, and the surprise of catching the Aurora Australis.</p>
     <ul class="galaxy-entry__topics" aria-label="Topics"><li>Travel</li><li>Family</li><li>Reflection</li></ul>
   </div>
-  <a class="galaxy-entry__media" href="/blog/2024-11-02-sunrise-trail-runs.html" aria-label="Read A Month in New Zealand"><img src="/blog/images/new-zealand-aurora.png" alt="Golden sunset reflecting on Lake Wakatipu with mountains in the distance." loading="lazy" decoding="async"/></a>
+  <a class="galaxy-entry__media" href="/blog/2024-11-02-sunrise-trail-runs.html" aria-label="Read A Month in New Zealand"><img src="/blog/images/new-zealand-aurora-1600.jpg" srcset="/blog/images/new-zealand-aurora-800.jpg 800w, /blog/images/new-zealand-aurora-1600.jpg 1600w" sizes="(max-width: 767px) 19rem, 12rem" alt="Golden sunset reflecting on Lake Wakatipu with mountains in the distance." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2024-11-21-quiet-systems-reflection" data-blog-slug="2024-11-21-quiet-systems-reflection" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2024-11-21-quiet-systems-reflection" data-blog-slug="2024-11-21-quiet-systems-reflection" data-post-category="reflection" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">reflection<time datetime="2024-11-21">2024-11-21</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2024-11-21-quiet-systems-reflection.html">Quiet Systems: Reflection Rituals for Builders</a></h4>
@@ -530,16 +536,16 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/2024-11-21-quiet-systems-reflection.html" aria-label="Read Quiet Systems: Reflection Rituals for Builders"><img src="/blog/images/quiet-systems-mountain-ridges-640.avif" srcset="/blog/images/quiet-systems-mountain-ridges-320.avif 320w, /blog/images/quiet-systems-mountain-ridges-640.avif 640w" sizes="(max-width: 767px) 19rem, 12rem" alt="Layered mountain ridges fading into a pale sunrise sky." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2024-09-14-film-photography-gallery" data-blog-slug="2024-09-14-film-photography-gallery" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2024-09-14-film-photography-gallery" data-blog-slug="2024-09-14-film-photography-gallery" data-post-category="hobby" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">hobby<time datetime="2024-09-14">2024-09-14</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2024-09-14-film-photography-gallery.html">Weekend Photo Experiments: Paradise Mist, Dobsonian Moon, and Lake Pukaki</a></h4>
     <p class="galaxy-entry__summary">Three frames from one trip, one ongoing experiment: motion, moon detail, and mountain light across different gear and shooting constraints.</p>
     <ul class="galaxy-entry__topics" aria-label="Topics"><li>Photography</li></ul>
   </div>
-  <a class="galaxy-entry__media" href="/blog/2024-09-14-film-photography-gallery.html" aria-label="Read Weekend Photo Experiments: Paradise Mist, Dobsonian Moon, and Lake Pukaki"><img src="/blog/images/photography-misty-mountains.jpg" alt="Misty ridge and sun rays over Glenorchy valley, captured from a moving vehicle." loading="lazy" decoding="async"/></a>
+  <a class="galaxy-entry__media" href="/blog/2024-09-14-film-photography-gallery.html" aria-label="Read Weekend Photo Experiments: Paradise Mist, Dobsonian Moon, and Lake Pukaki"><img src="/blog/images/photography-misty-mountains-1600.jpg" srcset="/blog/images/photography-misty-mountains-800.jpg 800w, /blog/images/photography-misty-mountains-1600.jpg 1600w" sizes="(max-width: 767px) 19rem, 12rem" alt="Misty ridge and sun rays over Glenorchy valley, captured from a moving vehicle." loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="2024-05-22-building-with-kotlin-and-swift" data-blog-slug="2024-05-22-building-with-kotlin-and-swift" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="2024-05-22-building-with-kotlin-and-swift" data-blog-slug="2024-05-22-building-with-kotlin-and-swift" data-post-category="technical" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">technical<time datetime="2024-05-22">2024-05-22</time><span>3 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/2024-05-22-building-with-kotlin-and-swift.html">Building Across Kotlin and Swift Without Blurring Platform Boundaries</a></h4>
@@ -556,7 +562,7 @@
 <p class="galaxy-group__note">Short delivery records from client and product work. The same projects, with screenshots, are in the <a href="/work.html">portfolio</a>.</p>
 </div>
 <div id="galaxy-case-studies" class="galaxy-list galaxy-list--compact" aria-labelledby="galaxy-group-case-studies" aria-live="polite">
-<article class="galaxy-entry has-media" data-slug="case-study-bitcoin-wallet-multichain-android-systems" data-blog-slug="case-study-bitcoin-wallet-multichain-android-systems" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-bitcoin-wallet-multichain-android-systems" data-blog-slug="case-study-bitcoin-wallet-multichain-android-systems" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2026-08-12">2026-08-12</time><span>5 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-bitcoin-wallet-multichain-android-systems.html">Bitcoin.com Wallet: Shipping Multichain Android Systems</a></h4>
@@ -565,7 +571,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-bitcoin-wallet-multichain-android-systems.html" aria-label="Read Bitcoin.com Wallet: Shipping Multichain Android Systems"><img src="/assets/images/work/img_bitcoin_wallet_1.webp" alt="Bitcoin.com Wallet Android multichain portfolio screen" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-itvx-playback-at-candyspace" data-blog-slug="case-study-itvx-playback-at-candyspace" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-itvx-playback-at-candyspace" data-blog-slug="case-study-itvx-playback-at-candyspace" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2026-08-11">2026-08-11</time><span>4 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-itvx-playback-at-candyspace.html">ITVX at Candyspace: Playback Features Under Live Constraints</a></h4>
@@ -574,7 +580,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-itvx-playback-at-candyspace.html" aria-label="Read ITVX at Candyspace: Playback Features Under Live Constraints"><img src="/assets/images/work/img_itvx_live-640.avif" srcset="/assets/images/work/img_itvx_live-320.avif 320w, /assets/images/work/img_itvx_live-640.avif 640w" sizes="(max-width: 767px) 19rem, 12rem" alt="ITVX Android app live streaming screen" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-mystc-scale-and-reliability" data-blog-slug="case-study-mystc-scale-and-reliability" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-mystc-scale-and-reliability" data-blog-slug="case-study-mystc-scale-and-reliability" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2025-02-05">2025-02-05</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-mystc-scale-and-reliability.html">MySTC: Leading a Five-Person Android Team</a></h4>
@@ -583,7 +589,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-mystc-scale-and-reliability.html" aria-label="Read MySTC: Leading a Five-Person Android Team"><img src="/assets/images/work/img_mystc_app-optimized.webp" alt="MySTC mobile app screenshot" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-ocbc-banking-experience" data-blog-slug="case-study-ocbc-banking-experience" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-ocbc-banking-experience" data-blog-slug="case-study-ocbc-banking-experience" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2024-11-20">2024-11-20</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-ocbc-banking-experience.html">OCBC Business: Android Banking Work</a></h4>
@@ -592,7 +598,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-ocbc-banking-experience.html" aria-label="Read OCBC Business: Android Banking Work"><img src="/assets/images/work/img_ocbc_business_cashflow.webp" alt="OCBC Business Android app screen showing sales, expenses, and cashflow" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-openpay-bnpl-experience" data-blog-slug="case-study-openpay-bnpl-experience" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-openpay-bnpl-experience" data-blog-slug="case-study-openpay-bnpl-experience" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2024-09-01">2024-09-01</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-openpay-bnpl-experience.html">openpay: Checkout, Spend Limits, and Release Edges</a></h4>
@@ -601,7 +607,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-openpay-bnpl-experience.html" aria-label="Read openpay: Checkout, Spend Limits, and Release Edges"><img src="/assets/images/work/img_openpay_app-optimized.webp" alt="openpay app interface showing spend limits and merchant discovery cards" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-solo-whitelabel-delivery-platform" data-blog-slug="case-study-solo-whitelabel-delivery-platform" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-solo-whitelabel-delivery-platform" data-blog-slug="case-study-solo-whitelabel-delivery-platform" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2024-08-10">2024-08-10</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-solo-whitelabel-delivery-platform.html">Solo: Android Across a White-Label Food Platform</a></h4>
@@ -610,7 +616,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-solo-whitelabel-delivery-platform.html" aria-label="Read Solo: Android Across a White-Label Food Platform"><img src="/assets/images/work/img_solo_app-optimized.webp" alt="Solo food delivery app screenshot" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-owto-ride-hailing-platform" data-blog-slug="case-study-owto-ride-hailing-platform" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-owto-ride-hailing-platform" data-blog-slug="case-study-owto-ride-hailing-platform" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2024-06-15">2024-06-15</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-owto-ride-hailing-platform.html">OWTO: Android, iOS, and the Backend Between Them</a></h4>
@@ -619,7 +625,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-owto-ride-hailing-platform.html" aria-label="Read OWTO: Android, iOS, and the Backend Between Them"><img src="/assets/images/work/img_owto_app-optimized.webp" alt="OWTO ride-hailing app screenshot" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-popslide-engagement-and-monetization" data-blog-slug="case-study-popslide-engagement-and-monetization" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-popslide-engagement-and-monetization" data-blog-slug="case-study-popslide-engagement-and-monetization" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2023-11-30">2023-11-30</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-popslide-engagement-and-monetization.html">Popslide: Experiments on a Lockscreen Product</a></h4>
@@ -628,7 +634,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-popslide-engagement-and-monetization.html" aria-label="Read Popslide: Experiments on a Lockscreen Product"><img src="/assets/images/work/img_popslide_app-optimized.webp" alt="Popslide app screenshot" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-websafety-parental-controls" data-blog-slug="case-study-websafety-parental-controls" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-websafety-parental-controls" data-blog-slug="case-study-websafety-parental-controls" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2023-06-22">2023-06-22</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-websafety-parental-controls.html">WebSafety: Parental Controls Meet Platform Limits</a></h4>
@@ -637,7 +643,7 @@
   </div>
   <a class="galaxy-entry__media" href="/blog/case-study-websafety-parental-controls.html" aria-label="Read WebSafety: Parental Controls Meet Platform Limits"><img src="/assets/images/work/img_websafety_app-optimized.webp" alt="WebSafety app screenshot" loading="lazy" decoding="async"/></a>
 </article>
-<article class="galaxy-entry has-media" data-slug="case-study-projectbass-crowdsourced-network-mapping" data-blog-slug="case-study-projectbass-crowdsourced-network-mapping" data-blog-selected="false" data-has-media="true">
+<article class="galaxy-entry has-media" data-slug="case-study-projectbass-crowdsourced-network-mapping" data-blog-slug="case-study-projectbass-crowdsourced-network-mapping" data-post-category="work" data-blog-selected="false" data-has-media="true">
   <p class="galaxy-entry__meta">portfolio<time datetime="2022-10-05">2022-10-05</time><span>2 min read</span></p>
   <div class="galaxy-entry__body">
     <h4><a href="/blog/case-study-projectbass-crowdsourced-network-mapping.html">ProjectBASS: Crowdsourced Network Measurements</a></h4>
@@ -666,11 +672,11 @@
   </div>
 </footer>
 
-<script src="/assets/experiments/universe-options/logs/posts-data.js?v=20260807"></script>
-<script src="/assets/js/galaxy-dynamics.js?v=20260907-stellar1"></script>
-<script src="/assets/experiments/universe-options/logs/spiral-galaxy-archive.js?v=20261220-touch1"></script>
-<script src="/assets/js/logs-motion.js?v=20261222-orbit1" defer></script>
+<script src="/assets/js/reading-actions.js?v=20261229-polish1" defer></script>
+<script src="/assets/js/galaxy-dynamics.js?v=20260907-stellar1" defer></script>
+<script src="/assets/js/logs-motion.js?v=20261229-polish1" defer></script>
 <script src="/assets/js/logs-search.js?v=20261004-console1" defer></script>
+<script src="/assets/experiments/universe-options/logs/spiral-galaxy-archive.js?v=20261229-polish1" defer></script>
 <script src="/assets/js/universe-field-map.js?v=20261004-sky1"></script>
 </body>
 </html>

@@ -2250,7 +2250,12 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   const sourceScrollState = await page.evaluate(() => {
     const body = document.querySelector('#profile-map-evidence .profile-map-evidence__body');
     body.scrollTo({ top: 240, left: 120, behavior: 'instant' });
+    const bounds = body.getBoundingClientRect();
     return {
+      clipped: [...body.querySelectorAll('tbody td, tbody th, tbody a')].filter(cell => {
+        const rect = cell.getBoundingClientRect();
+        return !rect.width || rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
+      }).length,
       clientHeight: body.clientHeight,
       clientWidth: body.clientWidth,
       scrollHeight: body.scrollHeight,
@@ -2262,9 +2267,10 @@ for (const dir of [screenshotRoot, desktopDir, mobileDir]) {
   });
   await assert(
     sourceScrollState.scrollHeight > sourceScrollState.clientHeight
-      && sourceScrollState.scrollWidth > sourceScrollState.clientWidth
+      && sourceScrollState.scrollWidth <= sourceScrollState.clientWidth + 1
       && sourceScrollState.scrollTop > 100
-      && sourceScrollState.scrollLeft > 50
+      && sourceScrollState.scrollLeft === 0
+      && sourceScrollState.clipped === 0
       && sourceScrollState.touchAction === 'pan-x pan-y',
     `The integrated source table is clipped instead of independently scrollable: ${JSON.stringify(sourceScrollState)}`
   );
